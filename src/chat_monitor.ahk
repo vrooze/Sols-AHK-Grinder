@@ -86,7 +86,7 @@ ShowMerchantTimer(durationSec := 150, merchantName := "MERCHANT", merchantColor 
     if !IsObject(ChatMonitor.MerchantAlertGui) {
         g := Gui("+AlwaysOnTop -Caption +ToolWindow", "Merchant Spawn")
         g.BackColor := "101010"
-        g.SetFont("s84 Bold", "Segoe UI")
+        g.SetFont("s72 Bold", "Segoe UI")
         ChatMonitor.MerchantAlertNameText := g.Add("Text", "x0 y30 w520 Center cFFFFFF BackgroundTrans", "MERCHANT")
         ChatMonitor.MerchantAlertBar := g.Add("Progress", "x65 y192 w390 h34 Range0-100 c5AC8FA Background2A2A2A", 100)
         g.SetFont("s22 Bold", "Segoe UI")
@@ -98,9 +98,17 @@ ShowMerchantTimer(durationSec := 150, merchantName := "MERCHANT", merchantColor 
         ChatMonitor.MerchantAlertGui := g
     }
 
-    nameOffset := (StrLen(merchantName) <= 3) ? 10 : 0
-    ChatMonitor.MerchantAlertNameText.Move(nameOffset, 30, 520 - nameOffset, 120)
-    ChatMonitor.MerchantAlertNameText.SetFont("c" merchantColor)
+    nameLen := StrLen(merchantName)
+    if (nameLen <= 3)
+        nameSize := 84
+    else if (nameLen <= 5)
+        nameSize := 76
+    else if (nameLen <= 7)
+        nameSize := 66
+    else
+        nameSize := 58
+    ChatMonitor.MerchantAlertNameText.Move(0, 30, 520, 120)
+    ChatMonitor.MerchantAlertNameText.SetFont("s" nameSize " Bold c" merchantColor, "Segoe UI")
     ChatMonitor.MerchantAlertNameText.Value := merchantName
     ChatMonitor.MerchantAlertEndTick := A_TickCount + (durationSec * 1000)
     ChatMonitor.MerchantAlertDurationMs := durationSec * 1000
@@ -168,7 +176,29 @@ ExtractMerchantName(text) {
     spawn := ParseMerchantSpawn(text)
     if IsObject(spawn)
         return spawn.name
+    guessed := GuessMerchantFromText(text)
+    if (guessed != "")
+        return guessed
     return "MERCHANT"
+}
+
+GuessMerchantFromText(text) {
+    t := StrUpper(text)
+    ; direct matches
+    if InStr(t, "MARI")
+        return "MARI"
+    if InStr(t, "RIN")
+        return "RIN"
+    if InStr(t, "JESTER")
+        return "JESTER"
+    ; fuzzy OCR variants
+    if RegExMatch(t, "JEST[EAO0DPRF]?")
+        return "JESTER"
+    if RegExMatch(t, "MAR[1IL]|\bMAR\b")
+        return "MARI"
+    if RegExMatch(t, "\bR[1I]N\b")
+        return "RIN"
+    return ""
 }
 
 ParseMerchantSpawn(text) {

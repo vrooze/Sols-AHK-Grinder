@@ -28,6 +28,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Build complete! The EXE is ready to use.
+echo Build complete! See the build\ folder for EXE + settings.ini.
 echo.
 pause

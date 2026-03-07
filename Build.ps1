@@ -2,7 +2,7 @@
 # AHK2Exe Compilation Script for Vroozes Sols Tools
 # ==============================================================================
 # Usage: ./Build.ps1
-# Output: Vroozes Sols Tools.exe (32-bit, with embedded resources)
+# Output: build\Vroozes Sols Tools.exe (plus settings.ini copy)
 # ==============================================================================
 
 param(
@@ -29,10 +29,16 @@ if (!$AHK2Exe) {
 # Setup paths
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SourceAhk = "$ScriptDir\Vroozes Sols Tools.ahk"
-$OutputExe = "$ScriptDir\Vroozes Sols Tools.exe"
-$IconFile = "$ScriptDir\solsrng.ico"
-$FontFile = "$ScriptDir\fa7-s900.otf"
-$PngFile = "$ScriptDir\solsrng.png"
+$BuildDir = "$ScriptDir\build"
+$OutputExe = "$BuildDir\Vroozes Sols Tools.exe"
+$SettingsIni = "$ScriptDir\settings.ini"
+$IconFile = "$ScriptDir\assets\solsrng.ico"
+$FontFile = "$ScriptDir\assets\fa7-s900.otf"
+$PngFile = "$ScriptDir\assets\solsrng.png"
+
+if (!(Test-Path $BuildDir)) {
+    New-Item -ItemType Directory -Path $BuildDir | Out-Null
+}
 
 # Validate source files exist
 $missingFiles = @()
@@ -40,6 +46,7 @@ if (!(Test-Path $SourceAhk)) { $missingFiles += "Source AHK file" }
 if (!(Test-Path $IconFile)) { $missingFiles += "Icon file" }
 if (!(Test-Path $FontFile)) { $missingFiles += "Font file" }
 if (!(Test-Path $PngFile)) { $missingFiles += "PNG file" }
+if (!(Test-Path $SettingsIni)) { $missingFiles += "settings.ini" }
 
 if ($missingFiles.Count -gt 0) {
     Write-Host "ERROR: Missing files:`n  - $(($missingFiles) -join "`n  - ")" -ForegroundColor Red
@@ -88,6 +95,7 @@ if ($result) {
 
 # Check result
 if ($lastCode -eq 0 -and (Test-Path $OutputExe)) {
+    Copy-Item -Path $SettingsIni -Destination "$BuildDir\settings.ini" -Force
     $exeSize = (Get-Item $OutputExe).Length / 1MB
     Write-Host "`n[SUCCESS] Build complete!" -ForegroundColor Green
     Write-Host "  Output: $OutputExe" -ForegroundColor Green

@@ -7,8 +7,8 @@
 ; To compile with embedded resources, add these meta-directives to the top
 ; of your script BEFORE the #Requires line:
 ;
-;   ;@Ahk2Exe-AddResource "fa7-s900.otf"
-;   ;@Ahk2Exe-AddResource "solsrng.png"
+;   ;@Ahk2Exe-AddResource "assets\fa7-s900.otf"
+;   ;@Ahk2Exe-AddResource "assets\solsrng.png"
 ;
 ; Then compile using Build.ps1 or Build.bat
 ; Resources will extract once on first run, then reuse cached copies.

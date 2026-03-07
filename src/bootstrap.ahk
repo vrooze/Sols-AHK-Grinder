@@ -39,18 +39,18 @@ EnsureAssets() {
     extractOk := true
 
     ; Preferred path: embedded resources in compiled EXE (or loose source files in script mode).
-    try FileInstall("fa7-s900.otf", FontFile, 1)
+    try FileInstall("assets\\fa7-s900.otf", FontFile, 1)
     catch Any
         extractOk := false
-    try FileInstall("solsrng.png", LogoFile, 1)
+    try FileInstall("assets\\solsrng.png", LogoFile, 1)
     catch Any
         extractOk := false
 
-    ; Fallback path: loose files next to EXE/script.
-    if (!isHealthy(FontFile) && FileExist(A_ScriptDir "\fa7-s900.otf"))
-        FileCopy(A_ScriptDir "\fa7-s900.otf", FontFile, 1)
-    if (!isHealthy(LogoFile) && FileExist(A_ScriptDir "\solsrng.png"))
-        FileCopy(A_ScriptDir "\solsrng.png", LogoFile, 1)
+    ; Fallback path: loose files under assets\ next to EXE/script.
+    if (!isHealthy(FontFile) && FileExist(A_ScriptDir "\assets\fa7-s900.otf"))
+        FileCopy(A_ScriptDir "\assets\fa7-s900.otf", FontFile, 1)
+    if (!isHealthy(LogoFile) && FileExist(A_ScriptDir "\assets\solsrng.png"))
+        FileCopy(A_ScriptDir "\assets\solsrng.png", LogoFile, 1)
 
     if (isHealthy(FontFile) && isHealthy(LogoFile)) {
         f := FileOpen(VersionFile, "w")
@@ -61,7 +61,7 @@ EnsureAssets() {
 
     msg := "Resource extraction failed.`n`n"
     msg .= "Expected files:`n- " FontFile "`n- " LogoFile "`n`n"
-    msg .= "Ship EXE with embedded resources or place fa7-s900.otf/solsrng.png next to the EXE."
+    msg .= "Ship EXE with embedded resources or place assets\\fa7-s900.otf and assets\\solsrng.png next to the EXE."
     if (!extractOk)
         msg .= "`n(FileInstall failed; fallback copy was attempted.)"
     MsgBox(msg, "Error", 48)

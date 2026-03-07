@@ -1,0 +1,57 @@
+# Sols AHK Grinder
+
+AutoHotkey v2 macro + OCR merchant monitor for Roblox Sols.
+
+## Project layout
+
+- `Vroozes Sols Tools.ahk`: Entrypoint, includes modules, startup wiring.
+- `src/bootstrap.ahk`: Initialization, asset extraction, globals, shared helpers.
+- `src/ui_layout.ahk`: Config GUI + status GUI layout and control wiring.
+- `src/core_runtime.ahk`: Macro loops, profile/config logic, hotkeys, core behavior.
+- `src/chat_monitor.ahk`: OCR capture/parsing and merchant alert runtime.
+- `Build.ps1` / `Build.bat`: Build scripts for AHK2Exe.
+
+## Run (script mode)
+
+1. Install AutoHotkey v2.
+2. Launch `Vroozes Sols Tools.ahk`.
+
+## Build EXE
+
+1. Ensure these files exist in project root:
+   - `assets/fa7-s900.otf`
+   - `assets/solsrng.png`
+   - `assets/solsrng.ico`
+2. Run:
+   - `Build.bat`
+   - or `.\Build.ps1`
+
+Output:
+- `build/Vroozes Sols Tools.exe`
+- `build/settings.ini`
+
+## Runtime assets
+
+On first run, assets are extracted to:
+- `%LOCALAPPDATA%\SolsMacroAssets`
+
+Fallback:
+- If embedded extraction fails, the app tries to copy `assets/fa7-s900.otf` / `assets/solsrng.png` from beside the EXE.
+
+## OCR notes
+
+- OCR poll interval default: `500ms`.
+- OCR uses:
+  - `%LOCALAPPDATA%\SolsMacroAssets\native_ocr_capture.ps1`
+  - `%LOCALAPPDATA%\SolsMacroAssets\ocr_output.txt`
+  - `%LOCALAPPDATA%\SolsMacroAssets\ocr_error.txt`
+  - temp PNG files in `%TEMP%` per OCR pass.
+
+## Git safety snapshots
+
+- Baseline commit: `d814fae`
+- Modular refactor commit: `26f519c`
+
+Useful commands:
+- `git log --oneline --decorate -n 20`
+- `git checkout <commit> -- .`
