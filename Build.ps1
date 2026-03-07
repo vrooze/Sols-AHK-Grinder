@@ -1,0 +1,106 @@
+# ==============================================================================
+# AHK2Exe Compilation Script for Vroozes Sols Tools
+# ==============================================================================
+# Usage: ./Build.ps1
+# Output: Vroozes Sols Tools.exe (32-bit, with embedded resources)
+# ==============================================================================
+
+param(
+    [ValidateSet("32", "64")] 
+    [string]$BitVersion = "32",
+    
+    [switch]$OpenAfter = $false
+)
+
+# Find AHK2Exe installation
+$AHK2ExePaths = @(
+    "C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe",
+    "C:\Program Files\AutoHotkey\v2\Compiler\AHK2Exe.exe",
+    "C:\Program Files (x86)\AutoHotkey\v2\Compiler\AHK2Exe.exe"
+)
+
+$AHK2Exe = $AHK2ExePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if (!$AHK2Exe) {
+    Write-Host "ERROR: AHK2Exe not found. Install AutoHotkey v2.0+" -ForegroundColor Red
+    exit 1
+}
+
+# Setup paths
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$SourceAhk = "$ScriptDir\Vroozes Sols Tools.ahk"
+$OutputExe = "$ScriptDir\Vroozes Sols Tools.exe"
+$IconFile = "$ScriptDir\solsrng.ico"
+$FontFile = "$ScriptDir\fa7-s900.otf"
+$PngFile = "$ScriptDir\solsrng.png"
+
+# Validate source files exist
+$missingFiles = @()
+if (!(Test-Path $SourceAhk)) { $missingFiles += "Source AHK file" }
+if (!(Test-Path $IconFile)) { $missingFiles += "Icon file" }
+if (!(Test-Path $FontFile)) { $missingFiles += "Font file" }
+if (!(Test-Path $PngFile)) { $missingFiles += "PNG file" }
+
+if ($missingFiles.Count -gt 0) {
+    Write-Host "ERROR: Missing files:`n  - $(($missingFiles) -join "`n  - ")" -ForegroundColor Red
+    exit 1
+}
+
+Write-Host "================================================" -ForegroundColor Cyan
+Write-Host "Building: Vroozes Sols Tools ($($BitVersion)-bit)" -ForegroundColor Green
+Write-Host "================================================" -ForegroundColor Cyan
+
+# Find AutoHotkey v2 base executable
+$AutoHotkey2Paths = @(
+    "C:\Program Files\AutoHotkey\AutoHotkey.exe",
+    "C:\Program Files\AutoHotkey\v2\AutoHotkey.exe",
+    "C:\Program Files (x86)\AutoHotkey\v2\AutoHotkey.exe"
+)
+
+$AutoHotkey2Base = $AutoHotkey2Paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if (!$AutoHotkey2Base) {
+    Write-Host "ERROR: AutoHotkey v2 executable not found" -ForegroundColor Red
+    exit 1
+}
+
+Write-Host "  Base: $AutoHotkey2Base" -ForegroundColor Yellow
+
+# Build arguments for AHK2Exe
+$compileParams = @(
+    "/in", $SourceAhk,
+    "/out", $OutputExe,
+    "/icon", $IconFile,
+    "/base", $AutoHotkey2Base
+)
+
+Write-Host "`nParameters:`n  - Icon: $($IconFile)`n  - Resources: Embedded via AHK directives" -ForegroundColor Yellow
+
+# Run AHK2Exe and capture output
+Write-Host "`nCompiling..." -ForegroundColor Cyan
+$result = & cmd /c "`"$AHK2Exe`" /in `"$SourceAhk`" /out `"$OutputExe`" /icon `"$IconFile`" /base `"$AutoHotkey2Base`"" 2>&1
+$lastCode = $LASTEXITCODE
+
+# Display output if there's any
+if ($result) {
+    Write-Host "`n$result" -ForegroundColor Yellow
+}
+
+# Check result
+if ($lastCode -eq 0 -and (Test-Path $OutputExe)) {
+    $exeSize = (Get-Item $OutputExe).Length / 1MB
+    Write-Host "`n[SUCCESS] Build complete!" -ForegroundColor Green
+    Write-Host "  Output: $OutputExe" -ForegroundColor Green
+    Write-Host "  Size: $([math]::Round($exeSize, 2)) MB" -ForegroundColor Green
+    
+    if ($OpenAfter) {
+        Write-Host "`nLaunching..." -ForegroundColor Cyan
+        & $OutputExe
+    }
+} else {
+    Write-Host "`n[FAILED] Build failed!" -ForegroundColor Red
+    Write-Host "Exit Code: $lastCode" -ForegroundColor Red
+    Write-Host "`nCheck the output above for details." -ForegroundColor Yellow
+    Read-Host "Press Enter to exit"
+    exit 1
+}
