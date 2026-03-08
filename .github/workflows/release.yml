@@ -26,21 +26,40 @@ jobs:
             choco install autohotkey.portable --yes --no-progress
           }
           $uxInstaller = "C:\Program Files\AutoHotkey\UX\install-ahk2exe.ahk"
-          $ahkExe = "C:\Program Files\AutoHotkey\AutoHotkey.exe"
+          $ahkExe = "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"
+          if (!(Test-Path $ahkExe)) { $ahkExe = "C:\Program Files\AutoHotkey\v2\AutoHotkey.exe" }
+          if (!(Test-Path $ahkExe)) { $ahkExe = "C:\Program Files\AutoHotkey\AutoHotkey.exe" }
           if ((Test-Path $uxInstaller) -and (Test-Path $ahkExe)) {
-            & $ahkExe $uxInstaller
+            & $ahkExe $uxInstaller "/Y"
           }
-          Get-ChildItem "C:\Program Files\AutoHotkey" -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match "Ahk2Exe|AutoHotkey" } |
-            Select-Object -First 20 -ExpandProperty FullName
-          Get-ChildItem "C:\Program Files (x86)\AutoHotkey" -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match "Ahk2Exe|AutoHotkey" } |
-            Select-Object -First 20 -ExpandProperty FullName
-          if (-not (Get-ChildItem "C:\Program Files\AutoHotkey" -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-            if (-not (Get-ChildItem "C:\Program Files (x86)\AutoHotkey" -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-              throw "Ahk2Exe.exe still not found after install-ahk2exe step."
-            }
+          $compilerFound = @(
+            Get-ChildItem "C:\Program Files\AutoHotkey" -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            Get-ChildItem "C:\Program Files (x86)\AutoHotkey" -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            Get-ChildItem "$env:LOCALAPPDATA\Programs\AutoHotkey" -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          ) | Where-Object { $_ } | Select-Object -First 1
+
+          if (-not $compilerFound) {
+            $toolsDir = Join-Path $env:RUNNER_TEMP "ahk2exe"
+            New-Item -ItemType Directory -Path $toolsDir -Force | Out-Null
+            $zipPath = Join-Path $toolsDir "Ahk2Exe.zip"
+            Invoke-WebRequest -Uri "https://github.com/AutoHotkey/Ahk2Exe/releases/latest/download/Ahk2Exe.zip" -OutFile $zipPath
+            Expand-Archive -Path $zipPath -DestinationPath $toolsDir -Force
+            $compilerFound = Get-ChildItem $toolsDir -Recurse -File -Filter "Ahk2Exe.exe" | Select-Object -First 1
           }
+
+          if (-not $compilerFound) { throw "Ahk2Exe.exe not found after all install methods." }
+          if (!(Test-Path $ahkExe)) {
+            $ahkExe = Get-ChildItem "C:\Program Files\AutoHotkey" -Recurse -File -Filter "AutoHotkey64.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (!(Test-Path $ahkExe)) {
+            $ahkExe = Get-ChildItem "C:\Program Files\AutoHotkey" -Recurse -File -Filter "AutoHotkey.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (!(Test-Path $ahkExe)) { throw "AutoHotkey base executable not found." }
+
+          "AHK2EXE_PATH=$($compilerFound.FullName)" >> $env:GITHUB_ENV
+          "AHK_BASE_PATH=$ahkExe" >> $env:GITHUB_ENV
+          Write-Host "Using compiler: $($compilerFound.FullName)"
+          Write-Host "Using base exe: $ahkExe"
 
       - name: Build EXE
         shell: powershell

@@ -14,16 +14,27 @@ param(
 )
 
 # Find AHK2Exe installation (fixed paths first, then recursive fallback)
+$AHK2Exe = $null
+if ($env:AHK2EXE_PATH -and (Test-Path $env:AHK2EXE_PATH)) {
+    $AHK2Exe = $env:AHK2EXE_PATH
+}
+
 $AHK2ExePaths = @(
     "C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe",
     "C:\Program Files\AutoHotkey\v2\Compiler\Ahk2Exe.exe",
     "C:\Program Files (x86)\AutoHotkey\v2\Compiler\Ahk2Exe.exe"
 )
 
-$AHK2Exe = $AHK2ExePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (!$AHK2Exe) {
+    $AHK2Exe = $AHK2ExePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
 
 if (!$AHK2Exe) {
-    $roots = @("C:\Program Files\AutoHotkey", "C:\Program Files (x86)\AutoHotkey")
+    $roots = @(
+        "C:\Program Files\AutoHotkey",
+        "C:\Program Files (x86)\AutoHotkey",
+        "$env:LOCALAPPDATA\Programs\AutoHotkey"
+    )
     foreach ($root in $roots) {
         if (Test-Path $root) {
             $found = Get-ChildItem -Path $root -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -72,16 +83,27 @@ Write-Host "Building: Sols Macro ($($BitVersion)-bit)" -ForegroundColor Green
 Write-Host "================================================" -ForegroundColor Cyan
 
 # Find AutoHotkey v2 base executable
+$AutoHotkey2Base = $null
+if ($env:AHK_BASE_PATH -and (Test-Path $env:AHK_BASE_PATH)) {
+    $AutoHotkey2Base = $env:AHK_BASE_PATH
+}
+
 $AutoHotkey2Paths = @(
     "C:\Program Files\AutoHotkey\AutoHotkey.exe",
     "C:\Program Files\AutoHotkey\v2\AutoHotkey.exe",
     "C:\Program Files (x86)\AutoHotkey\v2\AutoHotkey.exe"
 )
 
-$AutoHotkey2Base = $AutoHotkey2Paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (!$AutoHotkey2Base) {
+    $AutoHotkey2Base = $AutoHotkey2Paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
 
 if (!$AutoHotkey2Base) {
-    $roots = @("C:\Program Files\AutoHotkey", "C:\Program Files (x86)\AutoHotkey")
+    $roots = @(
+        "C:\Program Files\AutoHotkey",
+        "C:\Program Files (x86)\AutoHotkey",
+        "$env:LOCALAPPDATA\Programs\AutoHotkey"
+    )
     foreach ($root in $roots) {
         if (Test-Path $root) {
             $found = Get-ChildItem -Path $root -Recurse -File -Filter "AutoHotkey*.exe" -ErrorAction SilentlyContinue |
