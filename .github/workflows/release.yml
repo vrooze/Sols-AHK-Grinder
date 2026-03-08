@@ -80,6 +80,7 @@ jobs:
           $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "manual-${{ github.run_number }}" }
           $zipName = "Sols Macro-$tag-win64.zip"
           $zipPath = Join-Path "build" $zipName
+          $zipPathRel = "build/$zipName"
           $exePath = Join-Path "build" "Sols Macro.exe"
           if (!(Test-Path $exePath)) { throw "Missing build output: $exePath" }
 
@@ -89,10 +90,11 @@ jobs:
           $sha = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $shaFileName = "$zipName.sha256"
           $shaPath = Join-Path "build" $shaFileName
+          $shaPathRel = "build/$shaFileName"
           "$sha *$zipName" | Out-File -FilePath $shaPath -Encoding ascii -NoNewline
 
-          "zip_path=$zipPath" >> $env:GITHUB_OUTPUT
-          "sha_path=$shaPath" >> $env:GITHUB_OUTPUT
+          "zip_path=$zipPathRel" >> $env:GITHUB_OUTPUT
+          "sha_path=$shaPathRel" >> $env:GITHUB_OUTPUT
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
