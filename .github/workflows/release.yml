@@ -42,7 +42,14 @@ jobs:
             $toolsDir = Join-Path $env:RUNNER_TEMP "ahk2exe"
             New-Item -ItemType Directory -Path $toolsDir -Force | Out-Null
             $zipPath = Join-Path $toolsDir "Ahk2Exe.zip"
-            Invoke-WebRequest -Uri "https://github.com/AutoHotkey/Ahk2Exe/releases/latest/download/Ahk2Exe.zip" -OutFile $zipPath
+            $headers = @{
+              "User-Agent" = "github-actions"
+              "Accept" = "application/vnd.github+json"
+            }
+            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/AutoHotkey/Ahk2Exe/releases/latest" -Headers $headers
+            $zipAsset = $release.assets | Where-Object { $_.name -match "\.zip$" } | Select-Object -First 1
+            if (-not $zipAsset) { throw "No zip asset found in AutoHotkey/Ahk2Exe latest release." }
+            Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $zipPath -Headers $headers
             Expand-Archive -Path $zipPath -DestinationPath $toolsDir -Force
             $compilerFound = Get-ChildItem $toolsDir -Recurse -File -Filter "Ahk2Exe.exe" | Select-Object -First 1
           }
