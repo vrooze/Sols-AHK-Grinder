@@ -13,14 +13,27 @@ param(
     [switch]$IncludeExampleIni = $false
 )
 
-# Find AHK2Exe installation
+# Find AHK2Exe installation (fixed paths first, then recursive fallback)
 $AHK2ExePaths = @(
     "C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe",
-    "C:\Program Files\AutoHotkey\v2\Compiler\AHK2Exe.exe",
-    "C:\Program Files (x86)\AutoHotkey\v2\Compiler\AHK2Exe.exe"
+    "C:\Program Files\AutoHotkey\v2\Compiler\Ahk2Exe.exe",
+    "C:\Program Files (x86)\AutoHotkey\v2\Compiler\Ahk2Exe.exe"
 )
 
 $AHK2Exe = $AHK2ExePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if (!$AHK2Exe) {
+    $roots = @("C:\Program Files\AutoHotkey", "C:\Program Files (x86)\AutoHotkey")
+    foreach ($root in $roots) {
+        if (Test-Path $root) {
+            $found = Get-ChildItem -Path $root -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) {
+                $AHK2Exe = $found.FullName
+                break
+            }
+        }
+    }
+}
 
 if (!$AHK2Exe) {
     Write-Host "ERROR: AHK2Exe not found. Install AutoHotkey v2.0+" -ForegroundColor Red
@@ -66,6 +79,21 @@ $AutoHotkey2Paths = @(
 )
 
 $AutoHotkey2Base = $AutoHotkey2Paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if (!$AutoHotkey2Base) {
+    $roots = @("C:\Program Files\AutoHotkey", "C:\Program Files (x86)\AutoHotkey")
+    foreach ($root in $roots) {
+        if (Test-Path $root) {
+            $found = Get-ChildItem -Path $root -Recurse -File -Filter "AutoHotkey*.exe" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notmatch "WindowSpy|UX|Dash|installer|uninstall" } |
+                Select-Object -First 1
+            if ($found) {
+                $AutoHotkey2Base = $found.FullName
+                break
+            }
+        }
+    }
+}
 
 if (!$AutoHotkey2Base) {
     Write-Host "ERROR: AutoHotkey v2 executable not found" -ForegroundColor Red

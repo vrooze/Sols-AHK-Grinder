@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+      - "*.*.*"
   workflow_dispatch:
 
 permissions:
@@ -21,6 +22,15 @@ jobs:
         shell: powershell
         run: |
           choco install autohotkey --yes --no-progress
+          if (!(Test-Path "C:\Program Files\AutoHotkey") -and !(Test-Path "C:\Program Files (x86)\AutoHotkey")) {
+            choco install autohotkey.portable --yes --no-progress
+          }
+          Get-ChildItem "C:\Program Files\AutoHotkey" -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "Ahk2Exe|AutoHotkey" } |
+            Select-Object -First 20 -ExpandProperty FullName
+          Get-ChildItem "C:\Program Files (x86)\AutoHotkey" -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "Ahk2Exe|AutoHotkey" } |
+            Select-Object -First 20 -ExpandProperty FullName
 
       - name: Build EXE
         shell: powershell
