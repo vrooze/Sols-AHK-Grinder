@@ -175,6 +175,7 @@ SaveConfig() {
 LoadConfig() {
     global IsLoading := true
     p := CurrentProfile
+    shouldWarmStartChat := false
     
     ; 1. Clear existing markers and arrays
     for list in [Markers.Click, Markers.Craft]
@@ -242,7 +243,14 @@ LoadConfig() {
             ChatMonitor.ChatBoxX1 := coordParts[1], ChatMonitor.ChatBoxY1 := coordParts[2]
             ChatMonitor.ChatBoxX2 := coordParts[3], ChatMonitor.ChatBoxY2 := coordParts[4]
         }
-        ChatMonitor.ScanInterval := IniRead(IniPath, p, "ChatScanInterval", 500)
+        rawScan := IniRead(IniPath, p, "ChatScanInterval", 500)
+        ChatMonitor.ScanInterval := (IsNumber(rawScan) ? Integer(rawScan) : 500)
+        ChatMonitor.ScanInterval := Max(100, ChatMonitor.ScanInterval)
+        ApplyChatMonitorTimer()
+        if !ChatMonitor.Enabled
+            StopOCRWorker("monitor disabled")
+        else
+            shouldWarmStartChat := true
         
     } catch Any as e {
         UpdateLiveStatus("Load Error: " e.Message)
@@ -257,6 +265,27 @@ LoadConfig() {
 
     IsLoading := false
     UpdateVisuals()
+    if shouldWarmStartChat
+        SetTimer(WarmStartChatMonitor, -250)
+}
+
+ApplyChatMonitorTimer() {
+    global ChatMonitor
+    ; Keep one chat monitor timer with a validated interval.
+    SetTimer(ChatMonitorLoop, 0)
+    SetTimer(ChatMonitorLoop, Max(100, ChatMonitor.ScanInterval))
+}
+
+WarmStartChatMonitor() {
+    global ChatMonitor
+    if !ChatMonitor.Enabled
+        return
+    ; Ensure periodic scanner timer is always active before one-shot warm scan.
+    ApplyChatMonitorTimer()
+    ChatMonitor.OCRWorkerPendingId := 0
+    ChatMonitor.OCRWorkerReqTick := 0
+    EnsureOCRWorkerRunning()
+    ChatMonitorLoop()
 }
 
 ; ==============================================================================
@@ -522,6 +551,13 @@ ToggleCrafter(*) => Toggle("Craft", LoopCrafter, "CRAFTER", "Craft")
 ToggleChatMonitor(*) {
     global ChatMonitor
     ChatMonitor.Enabled := !ChatMonitor.Enabled
+    if !ChatMonitor.Enabled {
+        StopOCRWorker("toggle off")
+    } else {
+        ; Warm worker immediately so first enable does not require a second toggle.
+        ApplyChatMonitorTimer()
+        WarmStartChatMonitor()
+    }
     SaveConfig()
     UpdateVisuals()
     UpdateLiveStatus("Chat Monitor: " (ChatMonitor.Enabled ? "ON" : "OFF"))
@@ -741,6 +777,9 @@ F11:: {
     }
     MsgBox(txt, "OCR Debug Text")
 }
+
+F12::ToggleOCRDebugWindow()
+^F12::ToggleOCRDebugLogging()
 
 F8:: {
     global Toggles

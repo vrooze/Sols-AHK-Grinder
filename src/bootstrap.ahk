@@ -94,8 +94,14 @@ global OCR_BoxColor := "00FF66"
 global OCR_BoxBorderOpacity := 220
 global OCR_BoxFillOpacity := 45
 global OCR_ScriptPath := AssetDir "\native_ocr_capture.ps1"
+global OCR_WorkerScriptPath := AssetDir "\native_ocr_worker.ps1"
 global OCR_OutputPath := AssetDir "\ocr_output.txt"
 global OCR_ErrorPath := AssetDir "\ocr_error.txt"
+global OCR_RequestPath := AssetDir "\ocr_request.txt"
+global OCR_ResponseMetaPath := AssetDir "\ocr_response_meta.txt"
+global OCR_HeartbeatPath := AssetDir "\ocr_worker_heartbeat.txt"
+global OCR_StopPath := AssetDir "\ocr_worker_stop.txt"
+global OCR_DebugLogPath := A_ScriptDir "\ocr_worker_debug.log"
 global Data    := {
     PressKey: "e", PressModCtrl: 0, PressModShift: 0, PressModAlt: 0, PressDel: 5000, 
     ClickStepDel: 100, ClickLoopDel: 500, 
@@ -112,7 +118,10 @@ global ChatMonitor := {
     ChatBoxX1: 0, ChatBoxY1: 0, ChatBoxX2: 500, ChatBoxY2: 500,
     ScanInterval: 500,  ; milliseconds
     MerchantCooldownMs: 600000, ; 10 minutes between merchant alerts
+    MerchantRetriggerMinMs: 30000, ; hard floor to prevent immediate duplicate re-alerts
+    MerchantTimerSec: 175, ; default merchant countdown (2:55)
     MerchantFreshLines: 6, ; only scan recent OCR lines to avoid stale chat triggers
+    MerchantResetAfterNoMatchMs: 2500, ; clear merchant cooldown after text has been absent briefly
     DrawingMode: false,
     FoundTriggers: [],
     ShowBox: false,
@@ -126,9 +135,39 @@ global ChatMonitor := {
     MerchantAlertDurationMs: 0,
     MerchantAlertText: 0,
     MerchantAlertBar: 0,
+    MerchantAlertBarState: "",
     MerchantAlertDismissIcon: 0,
     LastMerchantTriggerTick: 0,
-    LastOCRError: ""
+    LastMerchantHardTriggerTick: 0,
+    LastMerchantSeenTick: 0,
+    LastOCRError: "",
+    OCRWorkerPid: 0,
+    OCRWorkerPendingId: 0,
+    OCRWorkerReqSeq: 0,
+    OCRWorkerReqTick: 0,
+    OCRWorkerLastRespId: 0,
+    OCRWorkerLastRespTick: 0,
+    OCRWorkerLastWaitLogTick: 0,
+    OCRWorkerWriteFailCount: 0,
+    OCRWorkerStartTick: 0,
+    OCRWorkerTimeoutMs: 30000,
+    OCRWorkerStartupGraceMs: 45000,
+    OCRWorkerHeartbeatTimeoutMs: 20000,
+    OCRWorkerRecycleMs: 7200000,
+    DebugEnabled: false,
+    DebugAutoRefresh: true,
+    DebugAutoScroll: true,
+    DebugRefreshMs: 250,
+    DebugMaxLines: 500,
+    DebugLines: [],
+    DebugSeq: 0,
+    DebugRenderedSeq: 0,
+    DebugRenderedCount: 0,
+    DebugRolledCount: 0,
+    DebugWindow: 0,
+    DebugEdit: 0,
+    DebugAutoRefreshChk: 0,
+    DebugAutoScrollChk: 0
 }
 
 ; Icon constants
@@ -140,6 +179,12 @@ global ICON_POWER := Chr(0xf011)
 global ICON_PAUSE := Chr(0xf04c)
 global ICON_PLAY := Chr(0xf04b)
 global ICON_TRASH := Chr(0xf1f8)
+
+CleanupOCRWorker(*) {
+    try StopOCRWorker("exit")
+}
+
+OnExit(CleanupOCRWorker)
 
 
 EnsureNativeOCRScript() {
@@ -220,6 +265,157 @@ EnsureNativeOCRScript() {
     try {
         f := FileOpen(OCR_ScriptPath, "w", "UTF-8")
         f.Write(psCode)
+        f.Close()
+        return true
+    } catch Any {
+        return false
+    }
+}
+
+EnsureNativeOCRWorkerScript() {
+    global OCR_WorkerScriptPath
+
+    workerLines := [
+        "[CmdletBinding()]",
+        "param(",
+        "    [Parameter(Mandatory=$true)][string]$ReqPath,",
+        "    [Parameter(Mandatory=$true)][string]$RespMetaPath,",
+        "    [Parameter(Mandatory=$true)][string]$OutPath,",
+        "    [Parameter(Mandatory=$true)][string]$ErrPath,",
+        "    [Parameter(Mandatory=$true)][string]$HeartbeatPath,",
+        "    [Parameter(Mandatory=$true)][string]$StopPath,",
+        "    [int]$PollMs = 20",
+        ")",
+        "",
+        "$ErrorActionPreference = 'Stop'",
+        "$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)",
+        "",
+        "function Await-WinRT($Async, [Type]$ResultType) {",
+        "    $method = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {",
+        "        $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1",
+        "    } | Select-Object -First 1",
+        "    $task = $method.MakeGenericMethod($ResultType).Invoke($null, @($Async))",
+        "    $task.Wait()",
+        "    return $task.Result",
+        "}",
+        "",
+        "function Touch-Heartbeat {",
+        "    [IO.File]::WriteAllText($HeartbeatPath, (Get-Date -Format 'yyyyMMddHHmmss'), $Utf8NoBom)",
+        "}",
+        "",
+        "function Invoke-OCR([int]$X1, [int]$Y1, [int]$X2, [int]$Y2) {",
+        "    $sw = [System.Diagnostics.Stopwatch]::StartNew()",
+        "    $bmp = $null",
+        "    $gfx = $null",
+        "    $stream = $null",
+        "    $decoder = $null",
+        "    $softwareBitmap = $null",
+        "    $ocrResult = $null",
+        "    $tmpPng = $null",
+        "    try {",
+        "        $left = [Math]::Min($X1, $X2)",
+        "        $top = [Math]::Min($Y1, $Y2)",
+        "        $width = [Math]::Max(1, [Math]::Abs($X2 - $X1))",
+        "        $height = [Math]::Max(1, [Math]::Abs($Y2 - $Y1))",
+        "",
+        "        $bmp = New-Object System.Drawing.Bitmap($width, $height)",
+        "        $gfx = [System.Drawing.Graphics]::FromImage($bmp)",
+        "        $gfx.CopyFromScreen($left, $top, 0, 0, $bmp.Size)",
+        "",
+        "        $tmpPng = Join-Path ([IO.Path]::GetTempPath()) ('ocr_worker_' + [Guid]::NewGuid().ToString() + '.png')",
+        "        $bmp.Save($tmpPng, [System.Drawing.Imaging.ImageFormat]::Png)",
+        "",
+        "        $file = Await-WinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($tmpPng)) ([Windows.Storage.StorageFile])",
+        "        $stream = Await-WinRT ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])",
+        "        $decoder = Await-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])",
+        "        $softwareBitmap = Await-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])",
+        "",
+        "        $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()",
+        "        if ($null -eq $engine) {",
+        "            return @{ ok = 1; text = ''; err = ''; ms = [int]$sw.ElapsedMilliseconds }",
+        "        }",
+        "",
+        "        $ocrResult = Await-WinRT ($engine.RecognizeAsync($softwareBitmap)) ([Windows.Media.Ocr.OcrResult])",
+        "        return @{ ok = 1; text = $ocrResult.Text; err = ''; ms = [int]$sw.ElapsedMilliseconds }",
+        "    } catch {",
+        "        return @{ ok = 0; text = ''; err = ($_ | Out-String); ms = [int]$sw.ElapsedMilliseconds }",
+        "    } finally {",
+        "        if ($ocrResult -and $ocrResult -is [System.IDisposable]) { $ocrResult.Dispose() }",
+        "        if ($softwareBitmap -and $softwareBitmap -is [System.IDisposable]) { $softwareBitmap.Dispose() }",
+        "        if ($decoder -and $decoder -is [System.IDisposable]) { $decoder.Dispose() }",
+        "        if ($stream) { $stream.Dispose() }",
+        "        if ($gfx) { $gfx.Dispose() }",
+        "        if ($bmp) { $bmp.Dispose() }",
+        "        if ($tmpPng -and (Test-Path $tmpPng)) {",
+        "            Remove-Item $tmpPng -Force -ErrorAction SilentlyContinue",
+        "        }",
+        "    }",
+        "}",
+        "",
+        "Add-Type -AssemblyName System.Drawing | Out-Null",
+        "Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null",
+        "[void][Windows.Storage.StorageFile, Windows, ContentType=WindowsRuntime]",
+        "[void][Windows.Storage.Streams.IRandomAccessStream, Windows, ContentType=WindowsRuntime]",
+        "[void][Windows.Graphics.Imaging.BitmapDecoder, Windows, ContentType=WindowsRuntime]",
+        "[void][Windows.Graphics.Imaging.SoftwareBitmap, Windows, ContentType=WindowsRuntime]",
+        "[void][Windows.Media.Ocr.OcrEngine, Windows, ContentType=WindowsRuntime]",
+        "[void][Windows.Media.Ocr.OcrResult, Windows, ContentType=WindowsRuntime]",
+        "",
+        "if (Test-Path $StopPath) { Remove-Item $StopPath -Force -ErrorAction SilentlyContinue }",
+        "if (!(Test-Path $ReqPath)) { [IO.File]::WriteAllText($ReqPath, '', $Utf8NoBom) }",
+        "[IO.File]::WriteAllText($OutPath, '', $Utf8NoBom)",
+        "[IO.File]::WriteAllText($ErrPath, '', $Utf8NoBom)",
+        "[IO.File]::WriteAllText($RespMetaPath, '0|ready|0', $Utf8NoBom)",
+        "",
+        "$lastReqId = 0",
+        "$nextHeartbeat = [Environment]::TickCount64",
+        "",
+        "while ($true) {",
+        "    if (Test-Path $StopPath) { break }",
+        "",
+        "    $nowTick = [Environment]::TickCount64",
+        "    if ($nowTick -ge $nextHeartbeat) {",
+        "        Touch-Heartbeat",
+        "        $nextHeartbeat = $nowTick + 1000",
+        "    }",
+        "",
+        "    if (Test-Path $ReqPath) {",
+        "        $raw = [IO.File]::ReadAllText($ReqPath, [Text.Encoding]::UTF8).Trim()",
+        "        if ($raw.Length -gt 0 -and [int][char]$raw[0] -eq 65279) { $raw = $raw.Substring(1) }",
+        "        if ($raw -ne '') {",
+        "            $parts = $raw.Split('|')",
+        "            if ($parts.Count -ge 5) {",
+        "                $reqId = [int64]$parts[0]",
+        "                if ($reqId -gt $lastReqId) {",
+        "                    $lastReqId = $reqId",
+        "                    $x1 = [int]$parts[1]",
+        "                    $y1 = [int]$parts[2]",
+        "                    $x2 = [int]$parts[3]",
+        "                    $y2 = [int]$parts[4]",
+        "",
+        "                    $result = Invoke-OCR -X1 $x1 -Y1 $y1 -X2 $x2 -Y2 $y2",
+        "                    [IO.File]::WriteAllText($OutPath, $result.text, $Utf8NoBom)",
+        "                    [IO.File]::WriteAllText($ErrPath, $result.err, $Utf8NoBom)",
+        "                    if ($result.ok -eq 1) { $status = 'ok' } else { $status = 'err' }",
+        "                    [IO.File]::WriteAllText($RespMetaPath, ('{0}|{1}|{2}' -f $reqId, $status, $result.ms), $Utf8NoBom)",
+        "                }",
+        "            }",
+        "        }",
+        "    }",
+        "",
+        "    Start-Sleep -Milliseconds $PollMs",
+        "}",
+        "",
+        "Touch-Heartbeat"
+    ]
+
+    workerCode := ""
+    for _, ln in workerLines
+        workerCode .= ln "`r`n"
+
+    try {
+        f := FileOpen(OCR_WorkerScriptPath, "w", "UTF-8")
+        f.Write(workerCode)
         f.Close()
         return true
     } catch Any {

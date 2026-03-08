@@ -2,14 +2,15 @@
 # AHK2Exe Compilation Script for Vroozes Sols Tools
 # ==============================================================================
 # Usage: ./Build.ps1
-# Output: build\Vroozes Sols Tools.exe (plus settings.ini copy)
+# Output: build\Vroozes Sols Tools.exe (INI is not copied by default)
 # ==============================================================================
 
 param(
     [ValidateSet("32", "64")] 
     [string]$BitVersion = "32",
     
-    [switch]$OpenAfter = $false
+    [switch]$OpenAfter = $false,
+    [switch]$IncludeExampleIni = $false
 )
 
 # Find AHK2Exe installation
@@ -32,6 +33,7 @@ $SourceAhk = "$ScriptDir\Vroozes Sols Tools.ahk"
 $BuildDir = "$ScriptDir\build"
 $OutputExe = "$BuildDir\Vroozes Sols Tools.exe"
 $SettingsIni = "$ScriptDir\settings.ini"
+$SettingsExampleOut = "$BuildDir\settings.example.ini"
 $IconFile = "$ScriptDir\assets\solsrng.ico"
 $FontFile = "$ScriptDir\assets\fa7-s900.otf"
 $PngFile = "$ScriptDir\assets\solsrng.png"
@@ -46,7 +48,6 @@ if (!(Test-Path $SourceAhk)) { $missingFiles += "Source AHK file" }
 if (!(Test-Path $IconFile)) { $missingFiles += "Icon file" }
 if (!(Test-Path $FontFile)) { $missingFiles += "Font file" }
 if (!(Test-Path $PngFile)) { $missingFiles += "PNG file" }
-if (!(Test-Path $SettingsIni)) { $missingFiles += "settings.ini" }
 
 if ($missingFiles.Count -gt 0) {
     Write-Host "ERROR: Missing files:`n  - $(($missingFiles) -join "`n  - ")" -ForegroundColor Red
@@ -95,11 +96,19 @@ if ($result) {
 
 # Check result
 if ($lastCode -eq 0 -and (Test-Path $OutputExe)) {
-    Copy-Item -Path $SettingsIni -Destination "$BuildDir\settings.ini" -Force
+    if ($IncludeExampleIni -and (Test-Path $SettingsIni)) {
+        Copy-Item -Path $SettingsIni -Destination $SettingsExampleOut -Force
+    }
+
     $exeSize = (Get-Item $OutputExe).Length / 1MB
     Write-Host "`n[SUCCESS] Build complete!" -ForegroundColor Green
     Write-Host "  Output: $OutputExe" -ForegroundColor Green
     Write-Host "  Size: $([math]::Round($exeSize, 2)) MB" -ForegroundColor Green
+    if ($IncludeExampleIni -and (Test-Path $SettingsIni)) {
+        Write-Host "  Example INI: $SettingsExampleOut" -ForegroundColor Green
+    } else {
+        Write-Host "  INI: not copied (runtime settings.ini is preserved)" -ForegroundColor Yellow
+    }
     
     if ($OpenAfter) {
         Write-Host "`nLaunching..." -ForegroundColor Cyan

@@ -28,6 +28,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo Build complete! See the build\ folder for EXE + settings.ini.
+echo Build complete! See the build\ folder for EXE.
+echo settings.ini is not copied by default (prevents overwriting runtime config).
 echo.
 pause

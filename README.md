@@ -2,6 +2,19 @@
 
 AutoHotkey v2 macro + OCR merchant monitor for Roblox Sols.
 
+## v1.1.0 highlights
+
+- Persistent OCR worker (`native_ocr_worker.ps1`) generated at runtime for faster/steadier scans.
+- Merchant alert improvements:
+  - configurable timer via `ChatMonitor.MerchantTimerSec` (default `175` = `2:55`)
+  - urgency bar colors: green -> amber (last 60s) -> red (last 30s)
+  - stronger duplicate-popup guards.
+- OCR debug tooling:
+  - `F12`: toggle debug window
+  - `Ctrl+F12`: toggle file logging
+  - auto-refresh + auto-scroll controls in debug window.
+- Build script now preserves runtime `settings.ini` by default (no forced overwrite in `build/`).
+
 ## Project layout
 
 - `Vroozes Sols Tools.ahk`: Entrypoint, includes modules, startup wiring.
@@ -28,7 +41,9 @@ AutoHotkey v2 macro + OCR merchant monitor for Roblox Sols.
 
 Output:
 - `build/Vroozes Sols Tools.exe`
-- `build/settings.ini`
+
+Optional:
+- `build/settings.example.ini` (only when building with `-IncludeExampleIni`)
 
 ## Runtime assets
 
@@ -41,11 +56,14 @@ Fallback:
 ## OCR notes
 
 - OCR poll interval default: `500ms`.
-- OCR uses:
+- OCR worker/runtime files:
+  - `%LOCALAPPDATA%\SolsMacroAssets\native_ocr_worker.ps1`
   - `%LOCALAPPDATA%\SolsMacroAssets\native_ocr_capture.ps1`
   - `%LOCALAPPDATA%\SolsMacroAssets\ocr_output.txt`
   - `%LOCALAPPDATA%\SolsMacroAssets\ocr_error.txt`
   - temp PNG files in `%TEMP%` per OCR pass.
+- Debug log file:
+  - `A_ScriptDir\ocr_worker_debug.log` (beside EXE/script)
 
 ## Git safety snapshots
 

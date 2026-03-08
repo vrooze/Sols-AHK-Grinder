@@ -33,4 +33,4 @@
 
 OnMessage(0x0201, (wParam, lParam, msg, hwnd) => (hwnd = StatGui.Hwnd ? PostMessage(0xA1, 2,,, "ahk_id " hwnd) : ""))
 LoadInitialProfiles(), LoadConfig()
-SetTimer(ChatMonitorLoop, ChatMonitor.ScanInterval)
+ApplyChatMonitorTimer()
