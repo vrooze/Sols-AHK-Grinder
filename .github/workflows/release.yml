@@ -25,12 +25,22 @@ jobs:
           if (!(Test-Path "C:\Program Files\AutoHotkey") -and !(Test-Path "C:\Program Files (x86)\AutoHotkey")) {
             choco install autohotkey.portable --yes --no-progress
           }
+          $uxInstaller = "C:\Program Files\AutoHotkey\UX\install-ahk2exe.ahk"
+          $ahkExe = "C:\Program Files\AutoHotkey\AutoHotkey.exe"
+          if ((Test-Path $uxInstaller) -and (Test-Path $ahkExe)) {
+            & $ahkExe $uxInstaller
+          }
           Get-ChildItem "C:\Program Files\AutoHotkey" -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match "Ahk2Exe|AutoHotkey" } |
             Select-Object -First 20 -ExpandProperty FullName
           Get-ChildItem "C:\Program Files (x86)\AutoHotkey" -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match "Ahk2Exe|AutoHotkey" } |
             Select-Object -First 20 -ExpandProperty FullName
+          if (-not (Get-ChildItem "C:\Program Files\AutoHotkey" -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            if (-not (Get-ChildItem "C:\Program Files (x86)\AutoHotkey" -Recurse -File -Filter "Ahk2Exe.exe" -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+              throw "Ahk2Exe.exe still not found after install-ahk2exe step."
+            }
+          }
 
       - name: Build EXE
         shell: powershell
