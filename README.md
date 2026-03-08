@@ -40,7 +40,7 @@ AutoHotkey v2 macro + OCR merchant monitor for Roblox Sols.
    - or `.\Build.ps1`
 
 Output:
-- `build/Vroozes Sols Tools.exe`
+- `build/Sols Macro.exe`
 
 Optional:
 - `build/settings.example.ini` (only when building with `-IncludeExampleIni`)

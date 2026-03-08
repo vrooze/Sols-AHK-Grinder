@@ -2,7 +2,7 @@
 # AHK2Exe Compilation Script for Vroozes Sols Tools
 # ==============================================================================
 # Usage: ./Build.ps1
-# Output: build\Vroozes Sols Tools.exe (INI is not copied by default)
+# Output: build\Sols Macro.exe (INI is not copied by default)
 # ==============================================================================
 
 param(
@@ -31,7 +31,7 @@ if (!$AHK2Exe) {
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SourceAhk = "$ScriptDir\Vroozes Sols Tools.ahk"
 $BuildDir = "$ScriptDir\build"
-$OutputExe = "$BuildDir\Vroozes Sols Tools.exe"
+$OutputExe = "$BuildDir\Sols Macro.exe"
 $SettingsIni = "$ScriptDir\settings.ini"
 $SettingsExampleOut = "$BuildDir\settings.example.ini"
 $IconFile = "$ScriptDir\assets\solsrng.ico"
@@ -55,7 +55,7 @@ if ($missingFiles.Count -gt 0) {
 }
 
 Write-Host "================================================" -ForegroundColor Cyan
-Write-Host "Building: Vroozes Sols Tools ($($BitVersion)-bit)" -ForegroundColor Green
+Write-Host "Building: Sols Macro ($($BitVersion)-bit)" -ForegroundColor Green
 Write-Host "================================================" -ForegroundColor Cyan
 
 # Find AutoHotkey v2 base executable

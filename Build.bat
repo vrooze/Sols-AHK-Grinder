@@ -13,7 +13,7 @@ if not "%1"=="" set BITVERSION=%1
 
 echo.
 echo ================================================
-echo Building Vroozes Sols Tools Macro (%BITVERSION%-bit)
+echo Building Sols Macro (%BITVERSION%-bit)
 echo ================================================
 echo.
 
