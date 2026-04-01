@@ -39,12 +39,16 @@ EnsureAssets() {
     extractOk := true
 
     ; Preferred path: embedded resources in compiled EXE (or loose source files in script mode).
-    try FileInstall("assets\\fa7-s900.otf", FontFile, 1)
-    catch Any
+    try {
+        FileInstall("assets\\fa7-s900.otf", FontFile, 1)
+    } catch Any {
         extractOk := false
-    try FileInstall("assets\\solsrng.png", LogoFile, 1)
-    catch Any
+    }
+    try {
+        FileInstall("assets\\solsrng.png", LogoFile, 1)
+    } catch Any {
         extractOk := false
+    }
 
     ; Fallback path: loose files under assets\ next to EXE/script.
     if (!isHealthy(FontFile) && FileExist(A_ScriptDir "\assets\fa7-s900.otf"))

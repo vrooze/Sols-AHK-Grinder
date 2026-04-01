@@ -2,7 +2,7 @@
 # AHK2Exe Compilation Script for Vroozes Sols Tools
 # ==============================================================================
 # Usage: ./Build.ps1
-# Output: build\Sols Macro.exe (INI is not copied by default)
+# Output: build\Sols Macro.exe plus editable config templates
 # ==============================================================================
 
 param(
@@ -57,7 +57,12 @@ $SourceAhk = "$ScriptDir\Vroozes Sols Tools.ahk"
 $BuildDir = "$ScriptDir\build"
 $OutputExe = "$BuildDir\Sols Macro.exe"
 $SettingsIni = "$ScriptDir\settings.ini"
+$SettingsExampleIni = "$ScriptDir\settings.example.ini"
 $SettingsExampleOut = "$BuildDir\settings.example.ini"
+$EventEggsIni = "$ScriptDir\event_eggs.ini"
+$EventBiomesIni = "$ScriptDir\event_biomes.ini"
+$EventEggsOut = "$BuildDir\event_eggs.ini"
+$EventBiomesOut = "$BuildDir\event_biomes.ini"
 $IconFile = "$ScriptDir\assets\solsrng.ico"
 $FontFile = "$ScriptDir\assets\fa7-s900.otf"
 $PngFile = "$ScriptDir\assets\solsrng.png"
@@ -146,7 +151,15 @@ if ($result) {
 
 # Check result
 if ($lastCode -eq 0 -and (Test-Path $OutputExe)) {
-    if ($IncludeExampleIni -and (Test-Path $SettingsIni)) {
+    if (Test-Path $EventEggsIni) {
+        Copy-Item -Path $EventEggsIni -Destination $EventEggsOut -Force
+    }
+    if (Test-Path $EventBiomesIni) {
+        Copy-Item -Path $EventBiomesIni -Destination $EventBiomesOut -Force
+    }
+    if (Test-Path $SettingsExampleIni) {
+        Copy-Item -Path $SettingsExampleIni -Destination $SettingsExampleOut -Force
+    } elseif ($IncludeExampleIni -and (Test-Path $SettingsIni)) {
         Copy-Item -Path $SettingsIni -Destination $SettingsExampleOut -Force
     }
 
@@ -154,10 +167,14 @@ if ($lastCode -eq 0 -and (Test-Path $OutputExe)) {
     Write-Host "`n[SUCCESS] Build complete!" -ForegroundColor Green
     Write-Host "  Output: $OutputExe" -ForegroundColor Green
     Write-Host "  Size: $([math]::Round($exeSize, 2)) MB" -ForegroundColor Green
-    if ($IncludeExampleIni -and (Test-Path $SettingsIni)) {
+    if (Test-Path $SettingsExampleOut) {
         Write-Host "  Example INI: $SettingsExampleOut" -ForegroundColor Green
-    } else {
-        Write-Host "  INI: not copied (runtime settings.ini is preserved)" -ForegroundColor Yellow
+    }
+    if (Test-Path $EventEggsOut) {
+        Write-Host "  Event Eggs: $EventEggsOut" -ForegroundColor Green
+    }
+    if (Test-Path $EventBiomesOut) {
+        Write-Host "  Event Biomes: $EventBiomesOut" -ForegroundColor Green
     }
     
     if ($OpenAfter) {

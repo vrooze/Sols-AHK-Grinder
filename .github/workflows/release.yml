@@ -82,10 +82,21 @@ jobs:
           $zipPath = Join-Path "build" $zipName
           $zipPathRel = "build/$zipName"
           $exePath = Join-Path "build" "Sols Macro.exe"
+          $stageDir = Join-Path "build" "release-package"
           if (!(Test-Path $exePath)) { throw "Missing build output: $exePath" }
 
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-          Compress-Archive -Path $exePath -DestinationPath $zipPath -CompressionLevel Optimal
+          if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+
+          Copy-Item -Path $exePath -Destination (Join-Path $stageDir "Sols Macro.exe") -Force
+          foreach ($path in @("build\settings.example.ini", "build\event_eggs.ini", "build\event_biomes.ini")) {
+            if (Test-Path $path) {
+              Copy-Item -Path $path -Destination $stageDir -Recurse -Force
+            }
+          }
+
+          Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
 
           $sha = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $shaFileName = "$zipName.sha256"

@@ -1,4 +1,6 @@
-﻿#Requires AutoHotkey v2.0
+;@Ahk2Exe-AddResource assets\fa7-s900.otf
+;@Ahk2Exe-AddResource assets\solsrng.png
+#Requires AutoHotkey v2.0
 #SingleInstance Force
 
 ; ==============================================================================
@@ -7,14 +9,13 @@
 ; To compile with embedded resources, add these meta-directives to the top
 ; of your script BEFORE the #Requires line:
 ;
-;   ;@Ahk2Exe-AddResource "assets\fa7-s900.otf"
-;   ;@Ahk2Exe-AddResource "assets\solsrng.png"
+;   ;@Ahk2Exe-AddResource assets\fa7-s900.otf
+;   ;@Ahk2Exe-AddResource assets\solsrng.png
 ;
 ; Then compile using Build.ps1 or Build.bat
 ; Resources will extract once on first run, then reuse cached copies.
 ; Bump RESOURCE_VERSION in section 1 to force re-extraction.
 ; ==============================================================================
-
 
 ; Modular includes
 #Include *i src\bootstrap.ahk
