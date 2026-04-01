@@ -102,6 +102,9 @@ global OCR_ResponseMetaPath := AssetDir "\ocr_response_meta.txt"
 global OCR_HeartbeatPath := AssetDir "\ocr_worker_heartbeat.txt"
 global OCR_StopPath := AssetDir "\ocr_worker_stop.txt"
 global OCR_DebugLogPath := A_ScriptDir "\ocr_worker_debug.log"
+global EventEggsConfigPath := A_ScriptDir "\event_eggs.ini"
+global EventBiomesConfigPath := A_ScriptDir "\event_biomes.ini"
+global ReloadStatePath := AssetDir "\reload_state.ini"
 global Data    := {
     PressKey: "e", PressModCtrl: 0, PressModShift: 0, PressModAlt: 0, PressDel: 5000, 
     ClickStepDel: 100, ClickLoopDel: 500, 
@@ -110,18 +113,252 @@ global Data    := {
     HoldDuration: 80 
 }
 
+global NotificationProviders := ["Discord", "Pushover", "Slack", "ntfy", "Generic JSON"]
+global EggEventConfig := Map()
+global EggEventConfigLoaded := false
+global BiomeEventConfig := Map()
+global BiomeEventConfigLoaded := false
+global NotificationTargets := Map()
+global NotificationConfig := {
+    TargetList: [],
+    SelectedTarget: "",
+    MerchantEnabled: true,
+    EggEnabled: true,
+    BiomeEnabled: true,
+    NotifyMari: false,
+    NotifyRin: true,
+    NotifyJester: true,
+    Window: 0,
+    TargetDrop: 0,
+    TargetNameEdit: 0,
+    TargetEnabledChk: 0,
+    EndpointLabel: 0,
+    ProviderDrop: 0,
+    UrlEdit: 0,
+    UsernameLabel: 0,
+    UsernameEdit: 0,
+    MentionLabel: 0,
+    MentionEdit: 0,
+    PushoverGroup: 0,
+    PushoverTokenLabel: 0,
+    PushoverTokenEdit: 0,
+    PushoverUserLabel: 0,
+    PushoverUserEdit: 0,
+    PushoverDeviceLabel: 0,
+    PushoverDeviceEdit: 0,
+    PushoverPriorityLabel: 0,
+    PushoverPriorityDrop: 0,
+    PushoverSoundLabel: 0,
+    PushoverSoundEdit: 0,
+    NotifyGroup: 0,
+    MerchantFilterGroup: 0,
+    HelpText: 0,
+    TestBtn: 0,
+    CloseBtn: 0,
+    MerchantChk: 0,
+    EggChk: 0,
+    BiomeChk: 0,
+    MariChk: 0,
+    RinChk: 0,
+    JesterChk: 0
+}
+
+EnsureEventEggConfig() {
+    global EventEggsConfigPath
+    if FileExist(EventEggsConfigPath)
+        return true
+
+    lines := [
+        "[event:Eggs]",
+        "Version=2026 Easter Event",
+        "EntryList=SpecialGeneric|Andromeda|Angelic|Blooming|Forest|Sky|V2|Dreamer",
+        "",
+        "[egg:SpecialGeneric]",
+        "Message=A special egg has spawned.",
+        "Aura=Hatchwarden / EMPEROR EMPEROR",
+        "Color=9FD36D",
+        "Notes=Ambiguous shared spawn text from the wiki for Hatch Egg and Royal Egg.",
+        "",
+        "[egg:Andromeda]",
+        "Message='Am I in spaaaace right now?!'",
+        "Aura=Eggsistence",
+        "Color=6FA8FF",
+        "",
+        "[egg:Angelic]",
+        "Message='Holy Eggsus.'",
+        "Aura=Revive",
+        "Color=F6F1B5",
+        "",
+        "[egg:Blooming]",
+        "Message=Don't forget to water the 'small plant'.",
+        "Aura=EGGORE EGGORE",
+        "Color=6FD98C",
+        "",
+        "[egg:Forest]",
+        "Message='Let's have an egg hunt here!'",
+        "Aura=E ostre",
+        "Color=79C45B",
+        "",
+        "[egg:Sky]",
+        "Message=Scanning. Egg cannon charging 2000%.",
+        "Aura=EGGIS EGGIS",
+        "Color=65D6FF",
+        "",
+        "[egg:V2]",
+        "Message=Preparing Protocol. 'Do you want to be my friend?'",
+        "Aura=Y.O.L.K.E.G.G.",
+        "Color=7E9BFF",
+        "",
+        "[egg:Dreamer]",
+        "Message='Wait, am I still dreaming?'",
+        "Aura=[Sky Festival]",
+        "Color=D8A8FF"
+    ]
+
+    try {
+        f := FileOpen(EventEggsConfigPath, "w", "UTF-8")
+        for _, line in lines
+            f.Write(line "`r`n")
+        f.Close()
+        return true
+    } catch Any {
+        return false
+    }
+}
+
+LoadEventEggConfig(force := false) {
+    global EventEggsConfigPath, EggEventConfig, EggEventConfigLoaded
+    if (EggEventConfigLoaded && !force)
+        return true
+    if !EnsureEventEggConfig()
+        return false
+
+    cfg := Map()
+    entryList := IniRead(EventEggsConfigPath, "event:Eggs", "EntryList", "")
+    for _, key in StrSplit(entryList, "|") {
+        entryKey := Trim(key)
+        if (entryKey = "")
+            continue
+        section := "egg:" entryKey
+        message := Trim(IniRead(EventEggsConfigPath, section, "Message", ""))
+        if (message = "")
+            continue
+        cfg[NormalizeEggEventMessage(message)] := {
+            key: entryKey,
+            aura: Trim(IniRead(EventEggsConfigPath, section, "Aura", "Unknown Egg")),
+            color: NormalizeHexColor(IniRead(EventEggsConfigPath, section, "Color", "F6D365")),
+            notes: IniRead(EventEggsConfigPath, section, "Notes", "")
+        }
+    }
+    EggEventConfig := cfg
+    EggEventConfigLoaded := true
+    return true
+}
+
+NormalizeEggEventMessage(message) {
+    return Trim(RegExReplace(message, "\s+", " "))
+}
+
+EnsureEventBiomeConfig() {
+    global EventBiomesConfigPath
+    if FileExist(EventBiomesConfigPath)
+        return true
+
+    lines := [
+        "[event:Biomes]",
+        "Version=Rare Biomes",
+        "EntryList=Dreamspace|Glitched|Cyberspace",
+        "",
+        "[biome:Dreamspace]",
+        "StartMessage=[Dreamspace]: You begin to feel sleepy...",
+        "EndMessage=[Dreamspace]: Waking up...",
+        "Name=DREAMSPACE",
+        "Color=D8A8FF",
+        "",
+        "[biome:Glitched]",
+        "StartMessage=[Manager]: Unexpected error occurred. [Code 404]",
+        "EndMessage=[Manager]: [Code 404] has resolved.",
+        "Name=GLITCHED",
+        "Color=FF6B8F",
+        "Notes=Wiki notes the chatbox messages were removed, so this is kept configurable in case your server/client still shows them.",
+        "",
+        "[biome:Cyberspace]",
+        "StartMessage=[Cyberspace]: Signal_Received | From: Island_SOL",
+        "EndMessage=[Cyberspace]: Signal Lost.",
+        "Name=CYBERSPACE",
+        "Color=65D6FF"
+    ]
+
+    try {
+        f := FileOpen(EventBiomesConfigPath, "w", "UTF-8")
+        for _, line in lines
+            f.Write(line "`r`n")
+        f.Close()
+        return true
+    } catch Any {
+        return false
+    }
+}
+
+LoadEventBiomeConfig(force := false) {
+    global EventBiomesConfigPath, BiomeEventConfig, BiomeEventConfigLoaded
+    if (BiomeEventConfigLoaded && !force)
+        return true
+    if !EnsureEventBiomeConfig()
+        return false
+
+    cfg := Map()
+    entryList := IniRead(EventBiomesConfigPath, "event:Biomes", "EntryList", "")
+    for _, key in StrSplit(entryList, "|") {
+        entryKey := Trim(key)
+        if (entryKey = "")
+            continue
+        section := "biome:" entryKey
+        startMessage := Trim(IniRead(EventBiomesConfigPath, section, "StartMessage", ""))
+        if (startMessage = "")
+            continue
+        cfg[NormalizeBiomeEventMessage(startMessage)] := {
+            key: entryKey,
+            name: Trim(IniRead(EventBiomesConfigPath, section, "Name", entryKey)),
+            color: NormalizeHexColor(IniRead(EventBiomesConfigPath, section, "Color", "F6D365")),
+            endMessage: Trim(IniRead(EventBiomesConfigPath, section, "EndMessage", "")),
+            notes: IniRead(EventBiomesConfigPath, section, "Notes", "")
+        }
+    }
+    BiomeEventConfig := cfg
+    BiomeEventConfigLoaded := true
+    return true
+}
+
+NormalizeBiomeEventMessage(message) {
+    return Trim(RegExReplace(message, "\s+", " "))
+}
+
+NormalizeHexColor(color, fallback := "F6D365") {
+    c := StrUpper(Trim(color))
+    c := RegExReplace(c, "^#")
+    if RegExMatch(c, "^[0-9A-F]{6}$")
+        return c
+    return fallback
+}
+
 ; ==============================================================================
 ; CHAT MONITOR ADDON - OCR-BASED TRIGGER DETECTION
 ; ==============================================================================
 global ChatMonitor := {
     Enabled: false,
     ChatBoxX1: 0, ChatBoxY1: 0, ChatBoxX2: 500, ChatBoxY2: 500,
-    ScanInterval: 500,  ; milliseconds
-    MerchantCooldownMs: 600000, ; 10 minutes between merchant alerts
+    ScanInterval: 1000,  ; milliseconds
+    MerchantCooldownMs: 300000, ; 5 minutes between merchant alerts
     MerchantRetriggerMinMs: 30000, ; hard floor to prevent immediate duplicate re-alerts
     MerchantTimerSec: 175, ; default merchant countdown (2:55)
     MerchantFreshLines: 6, ; only scan recent OCR lines to avoid stale chat triggers
-    MerchantResetAfterNoMatchMs: 2500, ; clear merchant cooldown after text has been absent briefly
+    MerchantResetAfterNoMatchMs: 2500, ; clear visible merchant state after text has been absent briefly
+    EggResetAfterNoMatchMs: 2500, ; clear visible egg state after the line has scrolled away briefly
+    BiomeResetAfterNoMatchMs: 2500, ; clear visible biome state after the line has scrolled away briefly
+    MerchantDismissCooldownMs: 300000, ; 5 minutes after manually dismissing the merchant alert
+    EggDismissCooldownMs: 300000, ; 5 minutes after manually dismissing an egg alert
+    BiomeDismissCooldownMs: 300000, ; 5 minutes after manually dismissing a biome alert
     DrawingMode: false,
     FoundTriggers: [],
     ShowBox: false,
@@ -137,6 +374,31 @@ global ChatMonitor := {
     MerchantAlertBar: 0,
     MerchantAlertBarState: "",
     MerchantAlertDismissIcon: 0,
+    LastMerchantVisiblePhrase: "",
+    LastMerchantDismissTick: 0,
+    LastMerchantDismissUntilTick: 0,
+    LastMerchantDismissPhrase: "",
+    EggAlertGui: 0,
+    EggAlertTitleText: 0,
+    EggAlertBodyText: 0,
+    EggAlertDismissIcon: 0,
+    EggAlertActive: false,
+    EggAlarmRepeatMs: 2500,
+    LastEggSeenTick: 0,
+    LastEggVisiblePhrase: "",
+    LastEggDismissTick: 0,
+    LastEggDismissUntilTick: 0,
+    LastEggDismissPhrase: "",
+    BiomeAlertGui: 0,
+    BiomeAlertTitleText: 0,
+    BiomeAlertBodyText: 0,
+    BiomeAlertDismissIcon: 0,
+    BiomeAlertActive: false,
+    LastBiomeSeenTick: 0,
+    LastBiomeVisiblePhrase: "",
+    LastBiomeDismissTick: 0,
+    LastBiomeDismissUntilTick: 0,
+    LastBiomeDismissPhrase: "",
     LastMerchantTriggerTick: 0,
     LastMerchantHardTriggerTick: 0,
     LastMerchantSeenTick: 0,
@@ -147,11 +409,15 @@ global ChatMonitor := {
     OCRWorkerReqTick: 0,
     OCRWorkerLastRespId: 0,
     OCRWorkerLastRespTick: 0,
+    OCRWorkerLastDurationMs: 0,
     OCRWorkerLastWaitLogTick: 0,
     OCRWorkerWriteFailCount: 0,
     OCRWorkerStartTick: 0,
-    OCRWorkerTimeoutMs: 30000,
-    OCRWorkerStartupGraceMs: 45000,
+    OCRWorkerRestartCount: 0,
+    OCRWorkerLastRestartReason: "",
+    OCRWorkerLastStopReason: "",
+    OCRWorkerTimeoutMs: 45000,
+    OCRWorkerStartupGraceMs: 60000,
     OCRWorkerHeartbeatTimeoutMs: 20000,
     OCRWorkerRecycleMs: 7200000,
     DebugEnabled: false,
@@ -165,9 +431,12 @@ global ChatMonitor := {
     DebugRenderedCount: 0,
     DebugRolledCount: 0,
     DebugWindow: 0,
+    DebugStatusText: 0,
     DebugEdit: 0,
     DebugAutoRefreshChk: 0,
-    DebugAutoScrollChk: 0
+    DebugAutoScrollChk: 0,
+    LastLoopTick: 0,
+    LastLoopDeltaMs: 0
 }
 
 ; Icon constants
@@ -300,7 +569,40 @@ EnsureNativeOCRWorkerScript() {
         "}",
         "",
         "function Touch-Heartbeat {",
-        "    [IO.File]::WriteAllText($HeartbeatPath, (Get-Date -Format 'yyyyMMddHHmmss'), $Utf8NoBom)",
+        "    Safe-WriteAllText -Path $HeartbeatPath -Content (Get-Date -Format 'yyyyMMddHHmmss')",
+        "}",
+        "",
+        "function Safe-WriteAllText([string]$Path, [string]$Content, [int]$Attempts = 5, [int]$DelayMs = 25) {",
+        "    for ($i = 0; $i -lt $Attempts; $i++) {",
+        "        try {",
+        "            [IO.File]::WriteAllText($Path, $Content, $Utf8NoBom)",
+        "            return $true",
+        "        } catch {",
+        "            if ($i -ge ($Attempts - 1)) { throw }",
+        "            Start-Sleep -Milliseconds $DelayMs",
+        "        }",
+        "    }",
+        "    return $false",
+        "}",
+        "",
+        "function Safe-ReadAllText([string]$Path, [int]$Attempts = 5, [int]$DelayMs = 15) {",
+        "    for ($i = 0; $i -lt $Attempts; $i++) {",
+        "        try {",
+        "            return [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)",
+        "        } catch {",
+        "            if ($i -ge ($Attempts - 1)) { throw }",
+        "            Start-Sleep -Milliseconds $DelayMs",
+        "        }",
+        "    }",
+        "    return ''",
+        "}",
+        "",
+        "function Write-WorkerError([string]$Message) {",
+        "    try {",
+        "        $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'",
+        "        Safe-WriteAllText -Path $ErrPath -Content ($stamp + ' | ' + $Message)",
+        "    } catch {",
+        "    }",
         "}",
         "",
         "function Invoke-OCR([int]$X1, [int]$Y1, [int]$X2, [int]$Y2) {",
@@ -362,45 +664,50 @@ EnsureNativeOCRWorkerScript() {
         "[void][Windows.Media.Ocr.OcrResult, Windows, ContentType=WindowsRuntime]",
         "",
         "if (Test-Path $StopPath) { Remove-Item $StopPath -Force -ErrorAction SilentlyContinue }",
-        "if (!(Test-Path $ReqPath)) { [IO.File]::WriteAllText($ReqPath, '', $Utf8NoBom) }",
-        "[IO.File]::WriteAllText($OutPath, '', $Utf8NoBom)",
-        "[IO.File]::WriteAllText($ErrPath, '', $Utf8NoBom)",
-        "[IO.File]::WriteAllText($RespMetaPath, '0|ready|0', $Utf8NoBom)",
+        "if (!(Test-Path $ReqPath)) { Safe-WriteAllText -Path $ReqPath -Content '' }",
+        "Safe-WriteAllText -Path $OutPath -Content ''",
+        "Safe-WriteAllText -Path $ErrPath -Content ''",
+        "Safe-WriteAllText -Path $RespMetaPath -Content '0|ready|0'",
         "",
         "$lastReqId = 0",
         "$nextHeartbeat = [Environment]::TickCount64",
         "",
         "while ($true) {",
-        "    if (Test-Path $StopPath) { break }",
+        "    try {",
+        "        if (Test-Path $StopPath) { break }",
         "",
-        "    $nowTick = [Environment]::TickCount64",
-        "    if ($nowTick -ge $nextHeartbeat) {",
-        "        Touch-Heartbeat",
-        "        $nextHeartbeat = $nowTick + 1000",
-        "    }",
+        "        $nowTick = [Environment]::TickCount64",
+        "        if ($nowTick -ge $nextHeartbeat) {",
+        "            Touch-Heartbeat",
+        "            $nextHeartbeat = $nowTick + 1000",
+        "        }",
         "",
-        "    if (Test-Path $ReqPath) {",
-        "        $raw = [IO.File]::ReadAllText($ReqPath, [Text.Encoding]::UTF8).Trim()",
-        "        if ($raw.Length -gt 0 -and [int][char]$raw[0] -eq 65279) { $raw = $raw.Substring(1) }",
-        "        if ($raw -ne '') {",
-        "            $parts = $raw.Split('|')",
-        "            if ($parts.Count -ge 5) {",
-        "                $reqId = [int64]$parts[0]",
-        "                if ($reqId -gt $lastReqId) {",
-        "                    $lastReqId = $reqId",
-        "                    $x1 = [int]$parts[1]",
-        "                    $y1 = [int]$parts[2]",
-        "                    $x2 = [int]$parts[3]",
-        "                    $y2 = [int]$parts[4]",
+        "        if (Test-Path $ReqPath) {",
+        "            $raw = (Safe-ReadAllText -Path $ReqPath).Trim()",
+        "            if ($raw.Length -gt 0 -and [int][char]$raw[0] -eq 65279) { $raw = $raw.Substring(1) }",
+        "            if ($raw -ne '') {",
+        "                $parts = $raw.Split('|')",
+        "                if ($parts.Count -ge 5) {",
+        "                    $reqId = [int64]$parts[0]",
+        "                    if ($reqId -gt $lastReqId) {",
+        "                        $lastReqId = $reqId",
+        "                        $x1 = [int]$parts[1]",
+        "                        $y1 = [int]$parts[2]",
+        "                        $x2 = [int]$parts[3]",
+        "                        $y2 = [int]$parts[4]",
         "",
-        "                    $result = Invoke-OCR -X1 $x1 -Y1 $y1 -X2 $x2 -Y2 $y2",
-        "                    [IO.File]::WriteAllText($OutPath, $result.text, $Utf8NoBom)",
-        "                    [IO.File]::WriteAllText($ErrPath, $result.err, $Utf8NoBom)",
-        "                    if ($result.ok -eq 1) { $status = 'ok' } else { $status = 'err' }",
-        "                    [IO.File]::WriteAllText($RespMetaPath, ('{0}|{1}|{2}' -f $reqId, $status, $result.ms), $Utf8NoBom)",
+        "                        $result = Invoke-OCR -X1 $x1 -Y1 $y1 -X2 $x2 -Y2 $y2",
+        "                        Safe-WriteAllText -Path $OutPath -Content $result.text",
+        "                        Safe-WriteAllText -Path $ErrPath -Content $result.err",
+        "                        if ($result.ok -eq 1) { $status = 'ok' } else { $status = 'err' }",
+        "                        Safe-WriteAllText -Path $RespMetaPath -Content ('{0}|{1}|{2}' -f $reqId, $status, $result.ms)",
+        "                    }",
         "                }",
         "            }",
         "        }",
+        "    } catch {",
+        "        Write-WorkerError ('worker loop exception: ' + ($_ | Out-String))",
+        "        Start-Sleep -Milliseconds 250",
         "    }",
         "",
         "    Start-Sleep -Milliseconds $PollMs",

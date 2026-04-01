@@ -33,11 +33,18 @@ StartDrawChatBox(*) {
 }
 
 FireChatTrigger(trigger, matchedText := "") {
-    global ChatMonitor, Toggles
+    global ChatMonitor, Toggles, NotificationConfig
     if !IsObject(trigger)
         return
 
     now := A_TickCount
+
+    if (trigger.action = "merchant_timer")
+        ChatMonitor.LastMerchantSeenTick := now
+    else if (trigger.action = "egg_alert")
+        ChatMonitor.LastEggSeenTick := now
+    else if (trigger.action = "biome_alert")
+        ChatMonitor.LastBiomeSeenTick := now
 
     ; Hard merchant cooldown gate (independent from dismiss/ignore).
     if (trigger.action = "merchant_timer"
@@ -54,6 +61,31 @@ FireChatTrigger(trigger, matchedText := "") {
 
     ; Merchant timer should not retrigger while an active timer is visible.
     if (trigger.action = "merchant_timer" && ChatMonitor.MerchantAlertEndTick > A_TickCount)
+        return
+    if (trigger.action = "merchant_timer"
+        && ChatMonitor.LastMerchantDismissUntilTick > now)
+        return
+
+    ; Egg alerts should only fire once while the same egg line remains visible in chat.
+    if (trigger.action = "egg_alert"
+        && ChatMonitor.LastEggVisiblePhrase = trigger.phrase
+        && ChatMonitor.LastEggSeenTick > 0
+        && now - ChatMonitor.LastEggSeenTick < ChatMonitor.EggResetAfterNoMatchMs)
+        return
+    if (trigger.action = "egg_alert" && ChatMonitor.EggAlertActive)
+        return
+    if (trigger.action = "egg_alert"
+        && ChatMonitor.LastEggDismissUntilTick > now)
+        return
+    if (trigger.action = "biome_alert"
+        && ChatMonitor.LastBiomeVisiblePhrase = trigger.phrase
+        && ChatMonitor.LastBiomeSeenTick > 0
+        && now - ChatMonitor.LastBiomeSeenTick < ChatMonitor.BiomeResetAfterNoMatchMs)
+        return
+    if (trigger.action = "biome_alert" && ChatMonitor.BiomeAlertActive)
+        return
+    if (trigger.action = "biome_alert"
+        && ChatMonitor.LastBiomeDismissUntilTick > now)
         return
 
     if (trigger.action != "merchant_timer"
@@ -74,12 +106,40 @@ FireChatTrigger(trigger, matchedText := "") {
         case "merchant_timer":
             merchantName := trigger.HasOwnProp("merchantName") ? trigger.merchantName : ExtractMerchantName(matchedText)
             merchantColor := trigger.HasOwnProp("merchantColor") ? trigger.merchantColor : MerchantColorForName(merchantName)
+            if !IsMerchantNotificationEnabled(merchantName) {
+                UpdateLiveStatus("Merchant ignored: " merchantName)
+                SetTimer(() => UpdateLiveStatus(), -1500)
+                return
+            }
             timerSec := (ChatMonitor.HasOwnProp("MerchantTimerSec") && IsNumber(ChatMonitor.MerchantTimerSec)) ? Integer(ChatMonitor.MerchantTimerSec) : 175
             timerSec := Max(30, timerSec)
             ChatMonitor.LastMerchantTriggerTick := now
             ChatMonitor.LastMerchantHardTriggerTick := now
+            ChatMonitor.LastMerchantVisiblePhrase := trigger.phrase
             ShowMerchantTimer(timerSec, merchantName, merchantColor)
+            if (NotificationConfig.MerchantEnabled)
+                SendWebhookNotification("merchant", "Merchant Spawn", merchantName " detected. Timer started for " FormatSecondsCeil(timerSec) ".")
             UpdateLiveStatus("Merchant detected: " FormatSecondsCeil(timerSec) " timer started")
+        case "egg_alert":
+            eggName := trigger.HasOwnProp("eggName") ? trigger.eggName : matchedText
+            eggColor := trigger.HasOwnProp("eggColor") ? trigger.eggColor : "F6D365"
+            eggSpawnText := trigger.HasOwnProp("eggSpawnText") ? trigger.eggSpawnText : ""
+            ChatMonitor.LastEggVisiblePhrase := trigger.phrase
+            ChatMonitor.LastEggSeenTick := now
+            ShowEggAlert(eggName, eggColor, eggSpawnText)
+            if (NotificationConfig.EggEnabled)
+                SendWebhookNotification("egg", "Egg Spawned", eggName (eggSpawnText != "" ? "`nSpawn Text: " eggSpawnText : ""), Integer("0x" NormalizeHexColor(eggColor, "F6D365")))
+            UpdateLiveStatus("Egg spawned: " eggName)
+        case "biome_alert":
+            biomeName := trigger.HasOwnProp("biomeName") ? trigger.biomeName : matchedText
+            biomeColor := trigger.HasOwnProp("biomeColor") ? trigger.biomeColor : "8FD3FF"
+            biomeStartText := trigger.HasOwnProp("biomeStartText") ? trigger.biomeStartText : ""
+            ChatMonitor.LastBiomeVisiblePhrase := trigger.phrase
+            ChatMonitor.LastBiomeSeenTick := now
+            ShowBiomeAlert(biomeName, biomeColor, biomeStartText)
+            if (NotificationConfig.BiomeEnabled)
+                SendWebhookNotification("biome", "Rare Biome", biomeName (biomeStartText != "" ? "`nStart Text: " biomeStartText : ""), Integer("0x" NormalizeHexColor(biomeColor, "8FD3FF")))
+            UpdateLiveStatus("Rare biome: " biomeName)
         case "click":
             MsgBox("Chat Trigger: " matchedText, "ChatMonitor Alert", 0x1000)
         case "msgbox":
@@ -133,9 +193,112 @@ ShowMerchantTimer(durationSec := 175, merchantName := "MERCHANT", merchantColor 
     PlayMerchantAlertSound()
 }
 
+ShowEggAlert(eggName, eggColor := "F6D365", spawnText := "") {
+    global ChatMonitor
+
+    if !IsObject(ChatMonitor.EggAlertGui) {
+        g := Gui("+AlwaysOnTop -Caption +ToolWindow", "Egg Spawned")
+        g.BackColor := "16120C"
+        g.SetFont("s20 Bold", "Segoe UI")
+        ChatMonitor.EggAlertTitleText := g.Add("Text", "x0 y18 w500 Center cF6D365 BackgroundTrans", "EGG SPAWNED")
+        g.SetFont("s17", "Segoe UI")
+        ChatMonitor.EggAlertBodyText := g.Add("Text", "x26 y68 w448 h64 Center cFFFFFF BackgroundTrans", eggName)
+        g.SetFont("s20", FontName)
+        ChatMonitor.EggAlertDismissIcon := g.Add("Text", "x235 y136 w30 h30 +Center cFF6666 BackgroundTrans", ICON_TRASH)
+        ChatMonitor.EggAlertDismissIcon.OnEvent("Click", HideEggAlert)
+        ChatMonitor.EggAlertGui := g
+    }
+
+    eggText := Trim(eggName)
+    if (eggText = "")
+        eggText := "Unknown egg"
+
+    subtitle := Trim(spawnText)
+    bodyText := (subtitle != "") ? subtitle : eggText
+
+    ChatMonitor.EggAlertTitleText.SetFont("s20 Bold c" NormalizeHexColor(eggColor, "F6D365"), "Segoe UI")
+    ChatMonitor.EggAlertTitleText.Value := Trim(eggName)
+    ChatMonitor.EggAlertBodyText.Value := bodyText
+    ChatMonitor.EggAlertActive := true
+
+    x := Max(10, Floor((A_ScreenWidth - 500) / 2))
+    y := 330
+    ChatMonitor.EggAlertGui.Show("x" x " y" y " w500 h184 NoActivate")
+    PlayEggAlertSound()
+    SetTimer(LoopEggAlertSound, ChatMonitor.EggAlarmRepeatMs)
+}
+
+ShowBiomeAlert(biomeName, biomeColor := "8FD3FF", startText := "") {
+    global ChatMonitor
+
+    if !IsObject(ChatMonitor.BiomeAlertGui) {
+        g := Gui("+AlwaysOnTop -Caption +ToolWindow", "Rare Biome")
+        g.BackColor := "0E131A"
+        g.SetFont("s20 Bold", "Segoe UI")
+        ChatMonitor.BiomeAlertTitleText := g.Add("Text", "x0 y18 w500 Center c8FD3FF BackgroundTrans", "RARE BIOME")
+        g.SetFont("s17", "Segoe UI")
+        ChatMonitor.BiomeAlertBodyText := g.Add("Text", "x26 y68 w448 h64 Center cFFFFFF BackgroundTrans", biomeName)
+        g.SetFont("s20", FontName)
+        ChatMonitor.BiomeAlertDismissIcon := g.Add("Text", "x235 y136 w30 h30 +Center cFF6666 BackgroundTrans", ICON_TRASH)
+        ChatMonitor.BiomeAlertDismissIcon.OnEvent("Click", HideBiomeAlert)
+        ChatMonitor.BiomeAlertGui := g
+    }
+
+    biomeText := Trim(biomeName)
+    if (biomeText = "")
+        biomeText := "Unknown biome"
+
+    subtitle := Trim(startText)
+    bodyText := (subtitle != "") ? subtitle : biomeText
+
+    ChatMonitor.BiomeAlertTitleText.SetFont("s20 Bold c" NormalizeHexColor(biomeColor, "8FD3FF"), "Segoe UI")
+    ChatMonitor.BiomeAlertTitleText.Value := biomeText
+    ChatMonitor.BiomeAlertBodyText.Value := bodyText
+    ChatMonitor.BiomeAlertActive := true
+
+    x := Max(10, Floor((A_ScreenWidth - 500) / 2))
+    y := Min(Max(10, A_ScreenHeight - 224), 540)
+    ChatMonitor.BiomeAlertGui.Show("x" x " y" y " w500 h184 NoActivate")
+    PlayBiomeAlertSound()
+}
+
+HideEggAlert(*) {
+    global ChatMonitor
+    SetTimer(LoopEggAlertSound, 0)
+    if (ChatMonitor.LastEggVisiblePhrase != "") {
+        ChatMonitor.LastEggDismissPhrase := ChatMonitor.LastEggVisiblePhrase
+        ChatMonitor.LastEggDismissTick := A_TickCount
+        ChatMonitor.LastEggDismissUntilTick := A_TickCount + ChatMonitor.EggDismissCooldownMs
+    }
+    ChatMonitor.EggAlertActive := false
+    if IsObject(ChatMonitor.EggAlertGui)
+        ChatMonitor.EggAlertGui.Hide()
+}
+
+HideBiomeAlert(*) {
+    global ChatMonitor
+    if (ChatMonitor.LastBiomeVisiblePhrase != "") {
+        ChatMonitor.LastBiomeDismissPhrase := ChatMonitor.LastBiomeVisiblePhrase
+        ChatMonitor.LastBiomeDismissTick := A_TickCount
+        ChatMonitor.LastBiomeDismissUntilTick := A_TickCount + ChatMonitor.BiomeDismissCooldownMs
+    }
+    ChatMonitor.BiomeAlertActive := false
+    if IsObject(ChatMonitor.BiomeAlertGui)
+        ChatMonitor.BiomeAlertGui.Hide()
+}
+
+LoopEggAlertSound() {
+    global ChatMonitor
+    if !IsObject(ChatMonitor.EggAlertGui) || !ChatMonitor.EggAlertActive {
+        SetTimer(LoopEggAlertSound, 0)
+        return
+    }
+    PlayEggAlertSound()
+}
+
 HideMerchantTimer(*) {
     global ChatMonitor
-    EndMerchantTimer()
+    EndMerchantTimer(true)
 }
 
 IgnoreMerchantTimer(*) {
@@ -143,9 +306,14 @@ IgnoreMerchantTimer(*) {
     HideMerchantTimer()
 }
 
-EndMerchantTimer() {
+EndMerchantTimer(markDismiss := false) {
     global ChatMonitor
     SetTimer(UpdateMerchantTimer, 0)
+    if (markDismiss && ChatMonitor.LastMerchantVisiblePhrase != "") {
+        ChatMonitor.LastMerchantDismissPhrase := ChatMonitor.LastMerchantVisiblePhrase
+        ChatMonitor.LastMerchantDismissTick := A_TickCount
+        ChatMonitor.LastMerchantDismissUntilTick := A_TickCount + ChatMonitor.MerchantDismissCooldownMs
+    }
     ChatMonitor.MerchantAlertEndTick := 0
     ChatMonitor.MerchantAlertDurationMs := 0
     if IsObject(ChatMonitor.MerchantAlertGui)
@@ -157,14 +325,14 @@ UpdateMerchantTimer() {
     if !IsObject(ChatMonitor.MerchantAlertGui)
         return
     if (ChatMonitor.MerchantAlertEndTick <= 0) {
-        EndMerchantTimer()
+        EndMerchantTimer(false)
         return
     }
 
     remainingMs := ChatMonitor.MerchantAlertEndTick - A_TickCount
     if (remainingMs <= 0) {
         ChatMonitor.MerchantAlertText.Value := "0:00"
-        EndMerchantTimer()
+        EndMerchantTimer(false)
         return
     }
 
@@ -316,13 +484,57 @@ MerchantColorForName(name) {
 }
 
 PlayMerchantAlertSound() {
-    ; Short stepped pattern to grab attention without being too long.
+    PlayTonePattern("merchant")
+}
+
+PlayEggAlertSound() {
+    PlayTonePattern("egg")
+}
+
+PlayBiomeAlertSound() {
+    PlayTonePattern("biome")
+}
+
+PlayTonePattern(patternName) {
+    pattern := GetTonePattern(patternName)
     Critical("On")
-    for tone in [700, 900, 1150, 900] {
-        SoundBeep(tone, 120)
-        Sleep(35)
+    for _, toneSpec in pattern {
+        SoundBeep(toneSpec.freq, toneSpec.dur)
+        if (toneSpec.HasOwnProp("gap") && toneSpec.gap > 0)
+            Sleep(toneSpec.gap)
     }
     Critical("Off")
+}
+
+GetTonePattern(patternName) {
+    switch patternName {
+        case "merchant":
+            ; Short stepped pattern to grab attention without being too long.
+            return [
+                {freq: 700, dur: 120, gap: 35},
+                {freq: 900, dur: 120, gap: 35},
+                {freq: 1150, dur: 120, gap: 35},
+                {freq: 900, dur: 120, gap: 0}
+            ]
+        case "egg":
+            ; Bright, upward "rare spawn" pattern that stays distinct from merchant.
+            return [
+                {freq: 880, dur: 140, gap: 40},
+                {freq: 1175, dur: 140, gap: 40},
+                {freq: 1568, dur: 180, gap: 50},
+                {freq: 2093, dur: 220, gap: 140},
+                {freq: 1568, dur: 150, gap: 40},
+                {freq: 2093, dur: 220, gap: 0}
+            ]
+        case "biome":
+            return [
+                {freq: 740, dur: 130, gap: 35},
+                {freq: 988, dur: 130, gap: 35},
+                {freq: 1319, dur: 180, gap: 80}
+            ]
+        default:
+            return [{freq: 1000, dur: 140, gap: 0}]
+    }
 }
 
 AppendDebugLine(line) {
@@ -355,6 +567,21 @@ DebugLog(msg, force := false) {
             FileAppend(line "`r`n", OCR_DebugLogPath, "UTF-8-RAW")
     } catch Any {
     }
+}
+
+FormatLoopDebugSuffix() {
+    global ChatMonitor
+    loopDelta := ChatMonitor.LastLoopDeltaMs > 0 ? ChatMonitor.LastLoopDeltaMs : 0
+    scanCfg := ChatMonitor.ScanInterval > 0 ? ChatMonitor.ScanInterval : 0
+    pendingAge := ChatMonitor.OCRWorkerReqTick > 0 ? (A_TickCount - ChatMonitor.OCRWorkerReqTick) : 0
+    return " | loopMs=" loopDelta " scanMs=" scanCfg " pendingAgeMs=" pendingAge
+}
+
+FormatOCRWorkerContextSuffix() {
+    global ChatMonitor
+    lastRespAge := ChatMonitor.OCRWorkerLastRespTick > 0 ? (A_TickCount - ChatMonitor.OCRWorkerLastRespTick) : -1
+    reqAge := ChatMonitor.OCRWorkerReqTick > 0 ? (A_TickCount - ChatMonitor.OCRWorkerReqTick) : -1
+    return " | pid=" ChatMonitor.OCRWorkerPid " pendingId=" ChatMonitor.OCRWorkerPendingId " lastRespAgeMs=" lastRespAge " reqAgeMs=" reqAge " restarts=" ChatMonitor.OCRWorkerRestartCount
 }
 
 ToggleOCRDebugLogging(*) {
@@ -558,12 +785,12 @@ ToggleOCRDebugWindow(*) {
     SetOCRDebugRefreshTimer()
 }
 
-StartOCRWorker() {
+StartOCRWorker(startCause := "initial") {
     global ChatMonitor, OCR_WorkerScriptPath, OCR_RequestPath, OCR_ResponseMetaPath
     global OCR_OutputPath, OCR_ErrorPath, OCR_HeartbeatPath, OCR_StopPath
 
     if !EnsureNativeOCRWorkerScript() {
-        DebugLog("StartOCRWorker failed: worker script generation failed", true)
+        DebugLog("StartOCRWorker failed cause='" startCause "' worker script generation failed" . FormatOCRWorkerContextSuffix(), true)
         return false
     }
 
@@ -584,12 +811,12 @@ StartOCRWorker() {
     pid := 0
     try Run(cmd, , "Hide", &pid)
     catch Any {
-        DebugLog("StartOCRWorker failed: Run() exception", true)
+        DebugLog("StartOCRWorker failed cause='" startCause "' Run() exception" . FormatOCRWorkerContextSuffix(), true)
         return false
     }
 
     if (pid <= 0) {
-        DebugLog("StartOCRWorker failed: pid=0", true)
+        DebugLog("StartOCRWorker failed cause='" startCause "' pid=0" . FormatOCRWorkerContextSuffix(), true)
         return false
     }
 
@@ -600,7 +827,7 @@ StartOCRWorker() {
     ChatMonitor.OCRWorkerWriteFailCount := 0
     ChatMonitor.OCRWorkerStartTick := A_TickCount
     UpdateLiveStatus("Merchant OCR: warming up...")
-    DebugLog("StartOCRWorker ok pid=" pid, true)
+    DebugLog("StartOCRWorker ok cause='" startCause "' pid=" pid . FormatOCRWorkerContextSuffix(), true)
     return true
 }
 
@@ -626,19 +853,23 @@ StopOCRWorker(reason := "") {
     ChatMonitor.OCRWorkerLastRespTick := 0
     ChatMonitor.OCRWorkerWriteFailCount := 0
     ChatMonitor.OCRWorkerStartTick := 0
-    DebugLog("StopOCRWorker reason='" reason "' pid=" pid, true)
+    ChatMonitor.OCRWorkerLastStopReason := reason
+    DebugLog("StopOCRWorker reason='" reason "' pid=" pid . FormatOCRWorkerContextSuffix(), true)
 }
 
 RestartOCRWorker(reason := "") {
     global ChatMonitor
     StopOCRWorker("restart:" reason)
     Sleep(80)
-    if !StartOCRWorker() {
+    ChatMonitor.OCRWorkerRestartCount += 1
+    ChatMonitor.OCRWorkerLastRestartReason := reason
+    UpdateLiveStatus("OCR restart: " reason)
+    if !StartOCRWorker("restart:" reason) {
         ChatMonitor.LastOCRError := "OCR worker failed to start (" reason ")"
-        DebugLog("RestartOCRWorker failed reason='" reason "'", true)
+        DebugLog("RestartOCRWorker failed reason='" reason "'" . FormatOCRWorkerContextSuffix(), true)
         return false
     }
-    DebugLog("RestartOCRWorker ok reason='" reason "'", true)
+    DebugLog("RestartOCRWorker ok reason='" reason "'" . FormatOCRWorkerContextSuffix(), true)
     return true
 }
 
@@ -664,7 +895,9 @@ EnsureOCRWorkerRunning() {
     global ChatMonitor
 
     if (ChatMonitor.OCRWorkerPid <= 0 || !ProcessExist(ChatMonitor.OCRWorkerPid)) {
-        if !StartOCRWorker() {
+        cause := (ChatMonitor.OCRWorkerPid > 0) ? "worker process missing" : "worker not running"
+        DebugLog("EnsureOCRWorkerRunning: " cause . FormatOCRWorkerContextSuffix(), true)
+        if !StartOCRWorker(cause) {
             ChatMonitor.LastOCRError := "OCR worker is not running"
             DebugLog("EnsureOCRWorkerRunning: start failed", true)
             return false
@@ -730,7 +963,7 @@ QueueOCRWorkerRequest() {
 
     ChatMonitor.OCRWorkerPendingId := reqId
     ChatMonitor.OCRWorkerReqTick := A_TickCount
-    DebugLog("queue reqId=" reqId " box=" ChatMonitor.ChatBoxX1 "," ChatMonitor.ChatBoxY1 "," ChatMonitor.ChatBoxX2 "," ChatMonitor.ChatBoxY2)
+    DebugLog("queue reqId=" reqId " box=" ChatMonitor.ChatBoxX1 "," ChatMonitor.ChatBoxY1 "," ChatMonitor.ChatBoxX2 "," ChatMonitor.ChatBoxY2 . FormatLoopDebugSuffix())
     return true
 }
 
@@ -767,6 +1000,7 @@ TryReadOCRWorkerResponse(&ocrText, &status := "", &durationMs := 0) {
     status := parts[2]
     if (parts.Length >= 3 && IsNumber(parts[3]))
         durationMs := Integer(parts[3])
+    ChatMonitor.OCRWorkerLastDurationMs := durationMs
 
     if FileExist(OCR_ErrorPath) {
         try ChatMonitor.LastOCRError := Trim(FileRead(OCR_ErrorPath, "UTF-8"))
@@ -777,7 +1011,7 @@ TryReadOCRWorkerResponse(&ocrText, &status := "", &durationMs := 0) {
     if FileExist(OCR_OutputPath) {
         try ocrText := Trim(FileRead(OCR_OutputPath, "UTF-8"))
     }
-    DebugLog("resp reqId=" respId " status=" status " ocrMs=" durationMs " textLen=" StrLen(ocrText))
+    DebugLog("resp reqId=" respId " status=" status " ocrMs=" durationMs " textLen=" StrLen(ocrText) . FormatLoopDebugSuffix())
 
     return true
 }
@@ -819,37 +1053,123 @@ CaptureAndOCR() {
     }
 }
 
-ProcessOCRText(text) {
-    recentText := GetRecentOCRText(text, ChatMonitor.MerchantFreshLines)
-    if (recentText = "")
+ParseEggSpawn(text) {
+    global EggEventConfig
+    LoadEventEggConfig()
+    normalized := RegExReplace(text, "\r\n?|\n", "`n")
+    ; Stop before the next bracketed system message so biome text does not get folded into the egg name.
+    pattern := "im)\[\s*egg\s+spawned\s*\]\s*:\s*([^\r\n]+?)(?=\s+\[[^\]\r\n]{2,40}\]\s*:|$)"
+    if !RegExMatch(normalized, pattern, &m)
         return 0
 
-    spawn := ParseMerchantSpawn(recentText)
-    if IsObject(spawn) {
-        return {
-            phrase: spawn.match,
-            action: "merchant_timer",
-            merchantName: spawn.name,
-            merchantColor: MerchantColorForName(spawn.name)
-        }
+    eggMessage := Trim(m[1], " `t[](){}<>")
+    fullMatch := Trim(m[0])
+    if (eggMessage = "")
+        eggMessage := "Unknown egg"
+
+    normMessage := NormalizeEggEventMessage(eggMessage)
+    auraName := eggMessage
+    auraColor := "F6D365"
+    if (EggEventConfig.Has(normMessage)) {
+        entry := EggEventConfig[normMessage]
+        auraName := entry.aura
+        auraColor := entry.color
     }
 
-    ; OCR fallback when punctuation is mangled but event text exists.
-    if (RegExMatch(recentText, "i)\bmerchant\b") && RegExMatch(recentText, "i)\bhas\s+arrived\b")) {
-        fallbackName := ExtractMerchantName(recentText)
-        return {
-            phrase: "[Merchant]: has arrived",
-            action: "merchant_timer",
-            merchantName: fallbackName,
-            merchantColor: MerchantColorForName(fallbackName)
+    return {
+        raw: eggMessage,
+        name: auraName,
+        spawnText: eggMessage,
+        color: auraColor,
+        match: fullMatch
+    }
+}
+
+ParseRareBiomeSpawn(text) {
+    global BiomeEventConfig
+    LoadEventBiomeConfig()
+    normalized := NormalizeBiomeEventMessage(RegExReplace(text, "\r\n?|\n", "`n"))
+    for startMessage, entry in BiomeEventConfig {
+        if InStr(normalized, startMessage) {
+            return {
+                name: entry.name,
+                startText: startMessage,
+                color: entry.color,
+                match: startMessage
+            }
         }
     }
     return 0
 }
 
+FindOCRTriggers(text) {
+    recentText := GetRecentOCRText(text, ChatMonitor.MerchantFreshLines)
+    if (recentText = "")
+        return []
+
+    triggers := []
+
+    spawn := ParseMerchantSpawn(recentText)
+    if IsObject(spawn) {
+        triggers.Push({
+            phrase: spawn.match,
+            action: "merchant_timer",
+            merchantName: spawn.name,
+            merchantColor: MerchantColorForName(spawn.name)
+        })
+    } else if (RegExMatch(recentText, "i)\bmerchant\b") && RegExMatch(recentText, "i)\bhas\s+arrived\b")) {
+        ; OCR fallback when punctuation is mangled but event text exists.
+        fallbackName := ExtractMerchantName(recentText)
+        triggers.Push({
+            phrase: "[Merchant]: has arrived",
+            action: "merchant_timer",
+            merchantName: fallbackName,
+            merchantColor: MerchantColorForName(fallbackName)
+        })
+    }
+
+    eggSpawn := ParseEggSpawn(recentText)
+    if IsObject(eggSpawn) {
+        triggers.Push({
+            phrase: "egg:" eggSpawn.spawnText,
+            action: "egg_alert",
+            eggName: eggSpawn.name,
+            eggColor: eggSpawn.color,
+            eggSpawnText: eggSpawn.spawnText
+        })
+    }
+
+    biomeSpawn := ParseRareBiomeSpawn(recentText)
+    if IsObject(biomeSpawn) {
+        triggers.Push({
+            phrase: "biome:" biomeSpawn.match,
+            action: "biome_alert",
+            biomeName: biomeSpawn.name,
+            biomeColor: biomeSpawn.color,
+            biomeStartText: biomeSpawn.startText
+        })
+    }
+
+    return triggers
+}
+
+HasTriggerAction(triggers, actionName) {
+    if !IsObject(triggers)
+        return false
+    for _, trigger in triggers {
+        if (IsObject(trigger) && trigger.action = actionName)
+            return true
+    }
+    return false
+}
+
 ChatMonitorLoop() {
     global ChatMonitor, Toggles, LiveBar
     try {
+        if (ChatMonitor.LastLoopTick > 0)
+            ChatMonitor.LastLoopDeltaMs := A_TickCount - ChatMonitor.LastLoopTick
+        ChatMonitor.LastLoopTick := A_TickCount
+
         if (!ChatMonitor.Enabled)
             return
         
@@ -865,18 +1185,27 @@ ChatMonitorLoop() {
             ocrText := CaptureAndOCR()
             if (ocrText = "")
                 return
-            trigger := ProcessOCRText(ocrText)
-            if (IsObject(trigger) && trigger.action = "merchant_timer")
-                ChatMonitor.LastMerchantSeenTick := A_TickCount
-            if IsObject(trigger) {
-                DebugLog("fallback trigger action=" trigger.action " phrase='" trigger.phrase "'")
-                FireChatTrigger(trigger, ocrText)
+            triggers := FindOCRTriggers(ocrText)
+            if (triggers.Length > 0) {
+                for _, trigger in triggers {
+                    DebugLog("fallback trigger action=" trigger.action " phrase='" trigger.phrase "'")
+                    FireChatTrigger(trigger, ocrText)
+                }
             }
-            else if (ChatMonitor.MerchantAlertEndTick <= A_TickCount
-                && ChatMonitor.LastMerchantSeenTick > 0
-                && A_TickCount - ChatMonitor.LastMerchantSeenTick > ChatMonitor.MerchantResetAfterNoMatchMs) {
-                ChatMonitor.LastMerchantTriggerTick := 0
+            else if (ChatMonitor.LastMerchantSeenTick > 0
+                && A_TickCount - ChatMonitor.LastMerchantSeenTick > ChatMonitor.MerchantResetAfterNoMatchMs)
                 ChatMonitor.LastMerchantSeenTick := 0
+            if !HasTriggerAction(triggers, "egg_alert")
+                && ChatMonitor.LastEggSeenTick > 0
+                && A_TickCount - ChatMonitor.LastEggSeenTick > ChatMonitor.EggResetAfterNoMatchMs {
+                ChatMonitor.LastEggSeenTick := 0
+                ChatMonitor.LastEggVisiblePhrase := ""
+            }
+            if !HasTriggerAction(triggers, "biome_alert")
+                && ChatMonitor.LastBiomeSeenTick > 0
+                && A_TickCount - ChatMonitor.LastBiomeSeenTick > ChatMonitor.BiomeResetAfterNoMatchMs {
+                ChatMonitor.LastBiomeSeenTick := 0
+                ChatMonitor.LastBiomeVisiblePhrase := ""
             }
             return
         }
@@ -887,18 +1216,27 @@ ChatMonitorLoop() {
                 ChatMonitor.OCRWorkerReqTick := 0
                 ChatMonitor.OCRWorkerLastWaitLogTick := 0
                 if (status = "ok" && ocrText != "") {
-                    trigger := ProcessOCRText(ocrText)
-                    if (IsObject(trigger) && trigger.action = "merchant_timer")
-                        ChatMonitor.LastMerchantSeenTick := A_TickCount
-                    if IsObject(trigger) {
-                        DebugLog("worker trigger action=" trigger.action " phrase='" trigger.phrase "'")
-                        FireChatTrigger(trigger, ocrText)
+                    triggers := FindOCRTriggers(ocrText)
+                    if (triggers.Length > 0) {
+                        for _, trigger in triggers {
+                            DebugLog("worker trigger action=" trigger.action " phrase='" trigger.phrase "'")
+                            FireChatTrigger(trigger, ocrText)
+                        }
                     }
-                    else if (ChatMonitor.MerchantAlertEndTick <= A_TickCount
-                        && ChatMonitor.LastMerchantSeenTick > 0
-                        && A_TickCount - ChatMonitor.LastMerchantSeenTick > ChatMonitor.MerchantResetAfterNoMatchMs) {
-                        ChatMonitor.LastMerchantTriggerTick := 0
+                    else if (ChatMonitor.LastMerchantSeenTick > 0
+                        && A_TickCount - ChatMonitor.LastMerchantSeenTick > ChatMonitor.MerchantResetAfterNoMatchMs)
                         ChatMonitor.LastMerchantSeenTick := 0
+                    if !HasTriggerAction(triggers, "egg_alert")
+                        && ChatMonitor.LastEggSeenTick > 0
+                        && A_TickCount - ChatMonitor.LastEggSeenTick > ChatMonitor.EggResetAfterNoMatchMs {
+                        ChatMonitor.LastEggSeenTick := 0
+                        ChatMonitor.LastEggVisiblePhrase := ""
+                    }
+                    if !HasTriggerAction(triggers, "biome_alert")
+                        && ChatMonitor.LastBiomeSeenTick > 0
+                        && A_TickCount - ChatMonitor.LastBiomeSeenTick > ChatMonitor.BiomeResetAfterNoMatchMs {
+                        ChatMonitor.LastBiomeSeenTick := 0
+                        ChatMonitor.LastBiomeVisiblePhrase := ""
                     }
                 }
             } else {

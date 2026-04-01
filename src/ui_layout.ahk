@@ -95,13 +95,14 @@ MarkerBtn.OnEvent("Click", ToggleMarkers)
 ; ChatMonitor Quick Test Section
 ; ==============================================================================
 OptGui.SetFont("s9 Bold")
-OptGui.Add("GroupBox", "x10 y515 w340 h105", "Chat Monitor (OCR - TESTING)")
+OptGui.Add("GroupBox", "x10 y515 w340 h135", "Chat Monitor (OCR - TESTING)")
 OptGui.SetFont("s12", FontName)
 GUI_Ctrl.ChatEye := OptGui.Add("Text", "x275 y540 w25 h22 +Center +BackgroundTrans c666666", ICON_EYE_CLOSED)
 GUI_Ctrl.ChatEye.OnEvent("Click", (*) => ToggleChatBoxOverlay())
 OptGui.Add("Text", "x310 y540 w25 h22 +Center +BackgroundTrans cRed", ICON_TRASH).OnEvent("Click", (*) => ClearChatBox())
 OptGui.SetFont("s8 w400", "Segoe UI")
 OptGui.Add("Button", "x25 y540 w240 h25", "Draw Chat Box").OnEvent("Click", StartDrawChatBox)
+OptGui.Add("Button", "x25 y575 w310 h28", "Webhook Settings").OnEvent("Click", ShowWebhookConfig)
 
 ; ==============================================================================
 ; 3. STATUS WINDOW - CLEANED & STABILIZED

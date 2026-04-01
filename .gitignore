@@ -1,1 +1,4 @@
 build/
+settings.ini
+settings.ini.bak-*
+ocr_worker_debug.log
