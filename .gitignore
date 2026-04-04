@@ -1,4 +1,6 @@
 build/
 settings.ini
+settings-*.ini
+!settings.example.ini
 settings.ini.bak-*
 ocr_worker_debug.log

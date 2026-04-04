@@ -336,8 +336,8 @@ LoadConfig() {
             ChatMonitor.ChatBoxX1 := coordParts[1], ChatMonitor.ChatBoxY1 := coordParts[2]
             ChatMonitor.ChatBoxX2 := coordParts[3], ChatMonitor.ChatBoxY2 := coordParts[4]
         }
-        rawScan := IniRead(IniPath, p, "ChatScanInterval", 1000)
-        ChatMonitor.ScanInterval := (IsNumber(rawScan) ? Integer(rawScan) : 1000)
+        rawScan := IniRead(IniPath, p, "ChatScanInterval", 500)
+        ChatMonitor.ScanInterval := (IsNumber(rawScan) ? Integer(rawScan) : 500)
         ChatMonitor.ScanInterval := Max(100, ChatMonitor.ScanInterval)
         ApplyChatMonitorTimer()
         if !ChatMonitor.Enabled

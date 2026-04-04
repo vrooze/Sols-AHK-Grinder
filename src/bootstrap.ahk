@@ -352,7 +352,7 @@ NormalizeHexColor(color, fallback := "F6D365") {
 global ChatMonitor := {
     Enabled: false,
     ChatBoxX1: 0, ChatBoxY1: 0, ChatBoxX2: 500, ChatBoxY2: 500,
-    ScanInterval: 1000,  ; milliseconds
+    ScanInterval: 500,  ; milliseconds
     MerchantCooldownMs: 300000, ; 5 minutes between merchant alerts
     MerchantRetriggerMinMs: 30000, ; hard floor to prevent immediate duplicate re-alerts
     MerchantTimerSec: 175, ; default merchant countdown (2:55)

@@ -378,9 +378,7 @@ ExtractMerchantName(text) {
     if IsObject(spawn)
         return spawn.name
     guessed := GuessMerchantFromText(text)
-    if (guessed != "")
-        return guessed
-    return "MERCHANT"
+    return guessed
 }
 
 GuessMerchantFromText(text) {
@@ -393,9 +391,9 @@ GuessMerchantFromText(text) {
     if InStr(t, "JESTER")
         return "JESTER"
     ; fuzzy OCR variants
-    if RegExMatch(t, "JEST[EAO0DPRF]?")
+    if RegExMatch(t, "\bJEST[EAO0DPRF]?\b")
         return "JESTER"
-    if RegExMatch(t, "MAR[1IL]|\bMAR\b")
+    if RegExMatch(t, "\bM[A4]R[1IL]\b|\bMAR\b")
         return "MARI"
     if RegExMatch(t, "\bR[1I]N\b")
         return "RIN"
@@ -410,9 +408,12 @@ ParseMerchantSpawn(text) {
         return 0
 
     rawName := StrUpper(Trim(m[1]))
+    normalizedName := NormalizeMerchantName(rawName, cleaned)
+    if (normalizedName = "")
+        return 0
     return {
         raw: rawName,
-        name: NormalizeMerchantName(rawName, cleaned),
+        name: normalizedName,
         match: m[0]
     }
 }
@@ -454,11 +455,11 @@ NormalizeMerchantName(rawName, fullText := "") {
     }
 
     ; OCR often reads JESTER as JESTED/JESTEP/JESTEF.
-    if (InStr(name, "JEST"))
+    if RegExMatch(name, "\bJEST[EAO0DPRF]?\b")
         return "JESTER"
-    if (InStr(name, "MAR"))
+    if RegExMatch(name, "\bM[A4]R[1IL]\b|\bMAR\b")
         return "MARI"
-    if (InStr(name, "RIN"))
+    if RegExMatch(name, "\bR[1I]N\b")
         return "RIN"
 
     ; Fallback: if known vendor exists elsewhere in OCR text, use it.
@@ -466,7 +467,7 @@ NormalizeMerchantName(rawName, fullText := "") {
         if InStr(txt, k)
             return k
     }
-    return name
+    return ""
 }
 
 MerchantColorForName(name) {
@@ -1120,12 +1121,14 @@ FindOCRTriggers(text) {
     } else if (RegExMatch(recentText, "i)\bmerchant\b") && RegExMatch(recentText, "i)\bhas\s+arrived\b")) {
         ; OCR fallback when punctuation is mangled but event text exists.
         fallbackName := ExtractMerchantName(recentText)
-        triggers.Push({
-            phrase: "[Merchant]: has arrived",
-            action: "merchant_timer",
-            merchantName: fallbackName,
-            merchantColor: MerchantColorForName(fallbackName)
-        })
+        if (fallbackName != "") {
+            triggers.Push({
+                phrase: "[Merchant]: has arrived:" fallbackName,
+                action: "merchant_timer",
+                merchantName: fallbackName,
+                merchantColor: MerchantColorForName(fallbackName)
+            })
+        }
     }
 
     eggSpawn := ParseEggSpawn(recentText)
